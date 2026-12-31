@@ -24,6 +24,7 @@
 #include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
 #include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/ipc/s2/S2.hpp>
+#include <hyprland/src/config/ConfigValue.hpp>
 #include <hyprland/src/config/shared/animation/AnimationTree.hpp>
 #include <hyprland/src/animation/AnimationManager.hpp>
 #include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
@@ -77,6 +78,11 @@ namespace {
         Motion::SState           p;                // 0 = the window at rest, 1 = in the Dock
         Funnel::SBox             frame, tile;      // global logical px; tile = {centre x, centre y, size}
         SP<Render::IFramebuffer> picture;
+        SP<Render::IFramebuffer> shade;            // as it was at the start, with its shadow
+        SP<Render::IFramebuffer> behind;           // what is behind it, blurred (translucent windows)
+        bool                     glass = false;
+        bool                     scale = false;    // Dock setting: Scale instead of Genie
+        double                   corner = 0;       // px
         Clock::time_point        last;
         bool                     started = false;  // a frame of it has been on screen
         bool                     landed  = false;
@@ -86,12 +92,13 @@ namespace {
     };
 
     std::vector<std::unique_ptr<SFlight>> g_flights;
+    std::map<std::string, std::string>    g_thumbs; // address → file, while the window is minimised
     std::map<std::string, Motion::SSpec>  g_specs = {{"minimize", {0.75, 0.8}}, {"restore", {0.5, 1.0}}};
     double                                g_freeze = -1; // debug: hold every flight at this progress
     bool                                  g_tickQueued = false;
     bool                                  g_alive      = false;
     unsigned                              g_serial     = 0;
-    CHyprSignalListener                   g_pre, g_stage;
+    CHyprSignalListener                   g_pre, g_stage, g_closed;
     SP<IPC::Socket1::SCommand>            g_command;
 
     void                                  queueTick();
@@ -101,6 +108,13 @@ namespace {
     }
     void post(const std::string& what) {
         IPC::Socket2::sock()->postEvent({.event = "macmotion", .data = what});
+    }
+    void dropThumb(const std::string& address) {
+        if (const auto IT = g_thumbs.find(address); IT != g_thumbs.end()) {
+            std::error_code ec;
+            std::filesystem::remove(IT->second, ec);
+            g_thumbs.erase(IT);
+        }
     }
     void lua(const std::string& call) {
         HyprlandAPI::invokeHyprctlCommand("dispatch", call);
@@ -197,10 +211,57 @@ namespace {
             std::swap(ws->m_alpha, alpha);
         }
     };
-    SP<Render::IFramebuffer> pictureOf(const PHLWINDOW& w) {
-        SShown shown(w->m_workspace);
-        auto   fb = g_pHyprRenderer->makeSnapshotFB(w);
-        return fb && fb->getTexture() ? fb : nullptr;
+    // Hyprland's snapshot buffer has no stencil, so what is cut out with one (the title bar under the
+    // window) is not cut out. Called when the window is about to be drawn into it.
+    struct {
+        GLuint rb = 0;
+        int    w = 0, h = 0;
+        bool   wanted = false;
+    } g_stencil;
+    void lendStencil(Render::CRenderContext& ctx) {
+        const auto FB = dynamic_cast<Render::GL::CGLFramebuffer*>(ctx.m_data.currentFB.get());
+        if (!FB)
+            return;
+        const int W = FB->m_size.x, H = FB->m_size.y;
+        if (!g_stencil.rb)
+            glGenRenderbuffers(1, &g_stencil.rb);
+        glBindRenderbuffer(GL_RENDERBUFFER, g_stencil.rb);
+        if (g_stencil.w != W || g_stencil.h != H) {
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, W, H);
+            g_stencil.w = W;
+            g_stencil.h = H;
+        }
+        Render::GL::CFramebufferBindingGuard guard(g_pHyprOpenGL);
+        g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, FB->getFBID());
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, g_stencil.rb);
+        glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    }
+
+    // The live picture has no shadow and no blur in it: in a snapshot there is nothing behind the
+    // window, so a translucent title bar would come out over its own shadow, or over blurred black.
+    // Both are added when the picture is drawn; the shadow comes from one extra picture (shade).
+    bool takePicture(SFlight& f, const PHLWINDOW& w) {
+        SShown                     shown(w->m_workspace);
+        CConfigValue<Config::BOOL> blur("decoration:blur:enabled"), shadow("decoration:shadow:enabled");
+        const bool                 BLUR = *blur, SHADOW = *shadow;
+        const auto                 take = [&w] {
+            g_stencil.wanted = true;
+            auto fb          = g_pHyprRenderer->makeSnapshotFB(w);
+            g_stencil.wanted = false;
+            return fb && fb->getTexture() ? fb : nullptr;
+        };
+        f.glass     = w->shouldBlur();
+        *blur.ptr() = false;
+        if (!f.shade)
+            f.shade = take();
+        *shadow.ptr() = false;
+        const auto FB = take();
+        *shadow.ptr() = SHADOW;
+        *blur.ptr()   = BLUR;
+        if (!FB || !f.shade)
+            return false;
+        f.picture = FB;
+        return true;
     }
 
     // ---- drawing -----------------------------------------------------------------------------
@@ -222,10 +283,19 @@ precision highp float;
 in vec3 vRow;
 in float vX;
 uniform sampler2D tex;
+uniform sampler2D shade;               // the shadow, outside the window's shape
 uniform vec4 frame;                    // the window in the picture, px
 uniform vec2 texSize;
 uniform float outside;                 // how much of the shadow is still there
+uniform float opacity;
+uniform sampler2D behind;              // the blurred desktop, for translucent windows
+uniform float glass;                   // how much of it shows
+uniform float corner;                  // the window's rounding, px in the picture
 layout(location = 0) out vec4 color;
+float edge(vec2 at) {                  // px outside the window's rounded shape, negative inside
+    vec2 q = abs(at - frame.xy - frame.zw * 0.5) - frame.zw * 0.5 + corner;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - corner;
+}
 void main() {
     float u = (vX - vRow.x) / max(vRow.y - vRow.x, 1e-3);
     vec2 src = frame.xy + vec2(u, vRow.z) * frame.zw;
@@ -237,18 +307,26 @@ void main() {
         for (int i = 0; i < n.x; i++) {
             vec2 at = src + ((vec2(float(i), float(j)) + 0.5) / vec2(n) - 0.5) * step;
             vec4 c = textureLod(tex, at / texSize, 0.0);
+            float d = edge(at);
+            if (d > -1.0)
+                c = mix(c, textureLod(shade, at / texSize, 0.0) * outside, clamp(d + 0.5, 0.0, 1.0));
             if (any(lessThan(at, vec2(0.0))) || any(greaterThan(at, texSize)))
                 continue;                  // off screen: there is no shadow to show
-            vec2 d = max(max(frame.xy - at, at - frame.xy - frame.zw), vec2(0.0));
-            sum += c * (max(d.x, d.y) > 0.0 ? outside : 1.0);
+            sum += c;
         }
     color = sum / float(n.x * n.y);
+    if (glass > 0.0) {
+        float inside = clamp(0.5 - edge(src) / max(max(step.x, step.y), 1.0), 0.0, 1.0);
+        vec3 b = texture(behind, gl_FragCoord.xy / vec2(textureSize(behind, 0))).rgb;
+        color += vec4(b, 1.0) * (1.0 - color.a) * inside * glass;
+    }
+    color *= opacity;
 }
 )";
     struct SGl {
         SP<CShader> shader;
         GLuint      vao = 0, vbo = 0;
-        GLint       proj = -1, screen = -1, tex = -1, frame = -1, texSize = -1, outside = -1;
+        GLint       proj = -1, screen = -1, tex = -1, frame = -1, texSize = -1, outside = -1, opacity = -1, behind = -1, shade = -1, glass = -1, corner = -1;
         bool        failed = false;
     } g_gl;
 
@@ -269,6 +347,11 @@ void main() {
         g_gl.frame     = glGetUniformLocation(P, "frame");
         g_gl.texSize   = glGetUniformLocation(P, "texSize");
         g_gl.outside   = glGetUniformLocation(P, "outside");
+        g_gl.opacity   = glGetUniformLocation(P, "opacity");
+        g_gl.behind    = glGetUniformLocation(P, "behind");
+        g_gl.shade     = glGetUniformLocation(P, "shade");
+        g_gl.glass     = glGetUniformLocation(P, "glass");
+        g_gl.corner    = glGetUniformLocation(P, "corner");
         glGenVertexArrays(1, &g_gl.vao);
         glGenBuffers(1, &g_gl.vbo);
         glBindVertexArray(g_gl.vao);
@@ -302,8 +385,8 @@ void main() {
         return v;
     }
 
-    void drawStrip(const std::vector<float>& v, const SP<Render::ITexture>& tex, const std::array<float, 9>& proj, const Vector2D& screen, const Funnel::SBox& framePx,
-                   float outside) {
+    void drawStrip(const std::vector<float>& v, const SP<Render::ITexture>& tex, const SP<Render::ITexture>& shade, const std::array<float, 9>& proj, const Vector2D& screen, const Funnel::SBox& framePx,
+                   float outside, float opacity = 1, float glass = 0, float corner = 0) {
         g_pHyprOpenGL->useShader(g_gl.shader);
         glUniformMatrix3fv(g_gl.proj, 1, GL_TRUE, proj.data());
         glUniform2f(g_gl.screen, screen.x, screen.y);
@@ -311,6 +394,13 @@ void main() {
         glUniform4f(g_gl.frame, framePx.x, framePx.y, framePx.w, framePx.h);
         glUniform2f(g_gl.texSize, tex->m_size.x, tex->m_size.y);
         glUniform1f(g_gl.outside, outside);
+        glUniform1f(g_gl.opacity, opacity);
+        glUniform1i(g_gl.behind, 1);
+        glUniform1i(g_gl.shade, 2);
+        glUniform1f(g_gl.glass, glass);
+        glUniform1f(g_gl.corner, corner);
+        g_pHyprOpenGL->setActiveTexture(GL_TEXTURE2);
+        shade->bind();
         g_pHyprOpenGL->setActiveTexture(GL_TEXTURE0);
         tex->bind();
         glBindVertexArray(g_gl.vao);
@@ -323,18 +413,57 @@ void main() {
         return {(b.x - m->m_position.x) * S, (b.y - m->m_position.y) * S, b.w * S, b.h * S};
     }
 
-    void draw(Render::CRenderContext& ctx, SFlight& f) {
+    double smooth(double a, double b, double x) {
+        const double T = std::clamp((x - a) / (b - a), 0.0, 1.0);
+        return T * T * (3 - 2 * T);
+    }
+    double progress(const SFlight& f) {
+        return g_freeze >= 0 ? g_freeze : std::clamp(f.p.x, 0.0, 1.0);
+    }
+
+    // the blurred desktop behind a translucent window; Hyprland's blur buffer is reused by the
+    // next layer, so it is copied
+    void keepBehind(Render::CRenderContext& ctx, SFlight& f) {
+        const auto BLUR = g_pHyprRenderer->blurMainFramebuffer(ctx, 1.F, ctx.m_data.damage, {.owner = f.window});
+        if (!BLUR || !BLUR->getTexture())
+            return;
+        const auto SIZE = BLUR->m_size;
+        if (!f.behind)
+            f.behind = g_pHyprRenderer->createFB("mac-motion behind");
+        if (!f.behind || !f.behind->alloc(SIZE.x, SIZE.y, BLUR->m_drmFormat))
+            return;
+        const auto                          FROM = dynamic_cast<Render::GL::CGLFramebuffer*>(BLUR.get()), TO = dynamic_cast<Render::GL::CGLFramebuffer*>(f.behind.get());
+        Render::GL::CFramebufferBindingGuard guard(g_pHyprOpenGL);
+        g_pHyprOpenGL->disableScissor();
+        g_pHyprOpenGL->bindFramebuffer(GL_READ_FRAMEBUFFER, FROM->getFBID());
+        g_pHyprOpenGL->bindFramebuffer(GL_DRAW_FRAMEBUFFER, TO->getFBID());
+        glBlitFramebuffer(0, 0, SIZE.x, SIZE.y, 0, 0, SIZE.x, SIZE.y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
+
+    // Twice per frame: among the windows, below the menu bar and the Dock, where it is at rest; and
+    // above everything, where it has to be when it lands. The second one fades in over the first.
+    void drawFlight(Render::CRenderContext& ctx, SFlight& f, bool over) {
         const auto MON = ctx.m_data.pMonitor.lock();
         if (!MON || !f.picture || !f.picture->getTexture() || !glReady())
             return;
-        const double P     = g_freeze >= 0 ? g_freeze : std::clamp(f.p.x, 0.0, 1.0);
-        const auto   FRAME = toPx(f.frame, MON), TO = toPx(landing(f), MON);
-        const auto   V = strip(Funnel::rows(FRAME, TO, P), FRAME, MARGIN * MON->m_scale);
-        const auto   SIZE = MON->m_transformedSize;
-        const auto   PROJ = g_pHyprRenderer->projectBoxToTarget(ctx, CBox{0, 0, SIZE.x, SIZE.y}).getMatrix();
+        const double P = progress(f), OVER = smooth(0, 0.3, P);
+        if (!over && f.glass)
+            keepBehind(ctx, f);
+        if (over ? OVER <= 0 : OVER >= 1)
+            return;
+        const float GLASS = f.glass && f.behind && f.behind->getTexture() ? 1 - smooth(0.7, 1, P) : 0;
+        const auto  FRAME = toPx(f.frame, MON), TO = toPx(landing(f), MON);
+        const auto  V    = strip(f.scale ? Funnel::shrink(FRAME, TO, P) : Funnel::rows(FRAME, TO, P), FRAME, MARGIN * MON->m_scale);
+        const auto  SIZE = MON->m_transformedSize;
+        const auto  PROJ = g_pHyprRenderer->projectBoxToTarget(ctx, CBox{0, 0, SIZE.x, SIZE.y}).getMatrix();
 
         g_pHyprRenderer->blend(true);
-        drawStrip(V, f.picture->getTexture(), PROJ, SIZE, FRAME, static_cast<float>(std::pow(1 - P, 2)));
+        if (GLASS > 0) {
+            g_pHyprOpenGL->setActiveTexture(GL_TEXTURE1);
+            f.behind->getTexture()->bind();
+        }
+        const double SHADOW = std::pow(1 - P, 2) * (over ? 1 : 1 - OVER);
+        drawStrip(V, f.picture->getTexture(), f.shade->getTexture(), PROJ, SIZE, FRAME, SHADOW, over ? OVER : 1, GLASS, f.corner);
         ctx.m_data.damage.forEachRect([&](const auto& r) {
             g_pHyprOpenGL->scissor(ctx, &r);
             glDrawArrays(GL_TRIANGLE_STRIP, 0, V.size() / 5);
@@ -342,20 +471,24 @@ void main() {
         g_pHyprOpenGL->scissor(ctx, nullptr);
         glBindVertexArray(0);
         g_pHyprOpenGL->bindArrayBuffer(0);
-        f.started = true;
-        f.frames++;
     }
 
     class CFlightElement : public IPassElement {
       public:
-        CFlightElement(PHLWINDOWREF w) : m_w(w) {}
+        CFlightElement(PHLWINDOWREF w, bool over) : m_w(w), m_over(over) {}
         std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override {
-            if (auto* f = flightOf(m_w.lock()))
-                ::draw(ctx, *f);
+            if (auto* f = flightOf(m_w.lock())) {
+                drawFlight(ctx, *f, m_over);
+                if (m_over) {
+                    f->started = true;
+                    f->frames++;
+                }
+            }
             return {};
         }
         bool needsLiveBlur(Render::CRenderContext&) override {
-            return false;
+            const auto* f = flightOf(m_w.lock());
+            return !m_over && f && f->glass;
         }
         bool needsPrecomputeBlur(Render::CRenderContext&) override {
             return false;
@@ -365,6 +498,9 @@ void main() {
         }
         ePassElementType type() override {
             return EK_CUSTOM;
+        }
+        bool undiscardable(Render::CRenderContext&) override {
+            return true;
         }
         std::optional<CBox> boundingBox(Render::CRenderContext& ctx) override {
             const auto  MON = ctx.m_data.pMonitor.lock();
@@ -376,6 +512,7 @@ void main() {
 
       private:
         PHLWINDOWREF m_w;
+        bool         m_over;
     };
 
     // ---- the Dock's thumbnail ------------------------------------------------------------------
@@ -404,7 +541,7 @@ void main() {
         const std::vector<Funnel::SRow> ROWS = {{0, 0, double(W), 0}, {double(H), 0, double(W), 1}};
         const auto                      V    = strip(ROWS, ALL, 0);
         g_pHyprRenderer->blend(false);
-        drawStrip(V, f.picture->getTexture(), {2, 0, -1, 0, 2, -1, 0, 0, 1}, {double(W), double(H)}, toPx(f.frame, MON), 1);
+        drawStrip(V, f.picture->getTexture(), f.shade->getTexture(), {2, 0, -1, 0, 2, -1, 0, 0, 1}, {double(W), double(H)}, toPx(f.frame, MON), 0, 1, 0, f.corner);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, V.size() / 5);
         glBindVertexArray(0);
         g_pHyprOpenGL->bindArrayBuffer(0);
@@ -463,9 +600,13 @@ void main() {
             if (!W || !MON || !W->mapped()) {
                 post("gone," + f.address);
                 over = true;
+            } else if (W->m_workspace && W->m_workspace->visible()) { // someone else brought it back
+                post("restored," + f.address);
+                over = true;
             } else if (g_freeze < 0 && !f.minimizing && f.p.x <= 0) {
                 comeHome(W, f.home);
                 post("restored," + f.address);
+                dropThumb(f.address);
                 over = true;
             } else if (f.landed && std::chrono::duration<double, std::milli>(Clock::now() - f.landedAt).count() > HOLD_MS)
                 over = true;
@@ -477,14 +618,16 @@ void main() {
                 continue;
             }
             if (f.thumb && f.thumb->done) {
-                if (!f.thumb->path.empty())
+                dropThumb(f.address);
+                if (!f.thumb->path.empty()) {
+                    g_thumbs[f.address] = f.thumb->path;
                     post(std::format("thumb,{},{}", f.address, f.thumb->path));
+                }
                 f.thumb.reset();
             }
             if (!f.landed) {
                 askForFrame(W, MON);
-                if (auto fb = pictureOf(W))
-                    f.picture = fb;
+                takePicture(f, W);
             }
             g_pHyprRenderer->damageBox(BOX);
             i++;
@@ -522,13 +665,18 @@ void main() {
     }
 
     void onStage(const Event::SRenderStageEvent& e) {
+        if (g_stencil.wanted && e.stage == RENDER_PRE_WINDOW && e.context) {
+            g_stencil.wanted = false;
+            lendStencil(e.context->get());
+            return;
+        }
         if (g_flights.empty())
             return;
-        if (e.stage == RENDER_LAST_MOMENT && e.context && e.monitor) {
+        if ((e.stage == RENDER_POST_WINDOWS || e.stage == RENDER_LAST_MOMENT) && e.context && e.monitor) {
             auto& ctx = e.context->get();
             for (auto& f : g_flights)
                 if (f->monitor.lock() == e.monitor)
-                    g_pHyprRenderer->addPassElement(ctx, makeUnique<CFlightElement>(f->window));
+                    g_pHyprRenderer->addPassElement(ctx, makeUnique<CFlightElement>(f->window, e.stage == RENDER_LAST_MOMENT));
         } else if (e.stage == RENDER_POST) {
             const bool FIRST = std::ranges::any_of(g_flights, [](const auto& f) { return f->frames == 1; });
             if (FIRST)
@@ -544,7 +692,8 @@ void main() {
         Funnel::SBox tile;
         if (!(in >> addr >> tile.x >> tile.y >> tile.w) || tile.w <= 0)
             return "usage: minimize|restore ADDR X Y W WORKSPACE";
-        in >> ws;
+        std::string style;
+        in >> ws >> style;
         const auto W = windowBy(addr);
         if (!W || !W->mapped())
             return "no such window";
@@ -570,8 +719,9 @@ void main() {
         f->p          = {minimizing ? 0.0 : 1.0, 0};
         f->last       = Clock::now();
         f->frame      = frameOf(W);
-        f->picture    = pictureOf(W);
-        if (!f->picture || f->frame.w < 1 || f->frame.h < 1)
+        f->scale      = style == "scale";
+        f->corner     = W->presentation().rounding() * MON->m_scale;
+        if (!takePicture(*f, W) || f->frame.w < 1 || f->frame.h < 1)
             return "no picture";
         if (minimizing) {
             f->home = W->m_workspace ? W->m_workspace->addressableName() : "";
@@ -629,6 +779,12 @@ void main() {
                 out += std::format("{} {} p={:.4f} v={:.4f} frames={}{}\n", f->address, f->minimizing ? "minimizing" : "restoring", f->p.x, f->p.v, f->frames, f->landed ? " landed" : "");
             return out.empty() ? "idle" : out;
         }
+        if (verb == "thumbs") { // for a shell that starts while windows are minimised
+            std::string out;
+            for (const auto& [address, path] : g_thumbs)
+                out += address + " " + path + "\n";
+            return out.empty() ? "none" : out;
+        }
         if (verb == "ping")
             return "mac-motion 1";
         return "usage: macmotion minimize|restore|target|release|state|ping";
@@ -657,6 +813,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     g_alive   = true;
     g_pre     = Event::bus()->m_events.render.pre.listen([](PHLMONITOR m) { onPre(m); });
     g_stage   = Event::bus()->m_events.render.stage.listen([](const Event::SRenderStageEvent& e) { onStage(e); });
+    g_closed  = Event::bus()->m_events.window.close.listen([](PHLWINDOW w) { dropThumb(addressOf(w)); });
     g_command = HyprlandAPI::registerHyprCtlCommand(
         PHANDLE, {.name = "macmotion", .match = IPC::Socket1::COMMAND_MATCH_PREFIX, .handler = [](const IPC::Socket1::SRequest& r) -> IPC::Socket1::SResponse { return command(r.command); }});
     HyprlandAPI::addLuaFunction(PHANDLE, "mac_motion", "spec", luaSpec);
@@ -667,6 +824,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
     g_alive = false;
     g_pre.reset();
     g_stage.reset();
+    g_closed.reset();
     // nobody may stay parked without a Dock tile to come back from: the shell shows one for every
     // parked window, so letting the flights go is enough
     g_flights.clear();
@@ -678,5 +836,10 @@ APICALL EXPORT void PLUGIN_EXIT() {
         glDeleteBuffers(1, &g_gl.vbo);
         glDeleteVertexArrays(1, &g_gl.vao);
         g_gl.shader.reset();
+    }
+    if (g_stencil.rb) {
+        g_pHyprOpenGL->makeEGLCurrent();
+        glDeleteRenderbuffers(1, &g_stencil.rb);
+        g_stencil = {};
     }
 }

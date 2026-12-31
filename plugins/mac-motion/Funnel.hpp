@@ -70,4 +70,11 @@ namespace Funnel {
         }
         return out;
     }
+
+    // the Dock's other effect: the window just shrinks into its tile
+    inline std::vector<SRow> shrink(const SBox& win, const SBox& to, double p) {
+        const auto   mix = [p](double a, double b) { return a + (b - a) * p; };
+        const double x = mix(win.x, to.x), y = mix(win.y, to.y), w = mix(win.w, to.w), h = mix(win.h, to.h);
+        return {{y, x, x + w, 0}, {y + h, x, x + w, 1}};
+    }
 }
