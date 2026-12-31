@@ -28,7 +28,11 @@ REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/orchard"
 mkdir -p "$STATE"
 
-ipc() { "$REPO/bin/orchard-qs" ipc -p "$REPO/shell" call "$@" >/dev/null 2>&1 || true; }
+# the session mac-motion was installed in still runs the shell of the other folder until the next login
+ipc() {
+    "$REPO/bin/orchard-qs" ipc -p "$REPO/shell" call "$@" >/dev/null 2>&1 ||
+        "$REPO/bin/orchard-qs" ipc -p "$HOME/.local/opt/orchard/shell" call "$@" >/dev/null 2>&1 || true
+}
 
 lua() { hyprctl dispatch "$1" >/dev/null; }
 
