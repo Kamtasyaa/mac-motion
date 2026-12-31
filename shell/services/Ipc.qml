@@ -46,6 +46,7 @@ Item {
     }
     IpcHandler {
         target: "shot"
-        function show(path: string): void { Shell.showShot(path) }
+        // not "show": quickshell takes that word for its own `ipc show`
+        function thumb(path: string): void { Shell.showShot(path) }
     }
 }

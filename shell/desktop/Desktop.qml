@@ -223,6 +223,21 @@ PanelWindow {
     }
     Timer { id: animOff; interval: 2500; onTriggered: desk.animOn = false }
 
+    // Lets go of the lifted icons: each goes on from under the hand, with the hand's speed, to `place()`'s slots.
+    function letGo(place) {
+        const held = [], fast = Date.now() - dragT < 80
+        for (let i = 0; i < icons.count; i++) {
+            const it = icons.itemAt(i)
+            if (it && it.lifted) held.push([it, it.x, it.y])
+        }
+        animOn = true
+        animOff.restart()
+        dragging = false
+        dragDx = 0
+        dragDy = 0
+        place()
+        for (const h of held) h[0].glide(h[1], h[2], fast ? dragVx : 0, fast ? dragVy : 0)
+    }
     function drop() {
         const moved = {}, targets = {}, others = {}
         let ok = Math.abs(dragDx) + Math.abs(dragDy) > 0
@@ -242,26 +257,17 @@ PanelWindow {
             targets[name] = [c, r]
         }
         dropOk = ok
-        animOn = true
-        animOff.restart()
-        dragging = false
-        dragDx = 0
-        dragDy = 0
-        if (!ok) return
+        if (!ok) { letGo(() => {}); return }
         // freeze the whole arrangement so auto-placed icons don't reflow around the moved ones
         const p = {}
         for (const name in L) p[name] = L[name]
         for (const name in targets) p[name] = targets[name]
-        savePositions(p)
+        letGo(() => savePositions(p))
     }
     function cancelDrag() {
         if (!dragging) return
         dropOk = false
-        animOn = true
-        animOff.restart()
-        dragging = false
-        dragDx = 0
-        dragDy = 0
+        letGo(() => {})
     }
     function cleanUp() {
         animOn = true
@@ -419,8 +425,7 @@ PanelWindow {
                 y: ys.value
                 Spring { id: xs; target: desk.slotX(ic.slot[0]) + (ic.lifted ? desk.dragDx : 0); animate: desk.animOn && !ic.lifted; spec: Motion.spec(desk.dropOk ? "desktop.drop" : "desktop.back"); epsilon: 0.2 }
                 Spring { id: ys; target: desk.slotY(ic.slot[1]) + (ic.lifted ? desk.dragDy : 0); animate: desk.animOn && !ic.lifted; spec: Motion.spec(desk.dropOk ? "desktop.drop" : "desktop.back"); epsilon: 0.2 }
-                // let go: carries on with the hand's speed
-                onLiftedChanged: if (!lifted && desk.animOn && Date.now() - desk.dragT < 80) { xs.velocity = desk.dragVx; ys.velocity = desk.dragVy }
+                function glide(x0, y0, vx, vy) { xs.from(x0, vx); ys.from(y0, vy) }
                 z: lifted || flying ? 10 : 0
 
                 // band hit test: the icon tile + the label, like Finder (not the whole cell)

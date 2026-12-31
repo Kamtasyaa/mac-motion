@@ -272,7 +272,7 @@ for c in json.load(sys.stdin):
         grim -g "$geom" "$file"
         wl-copy -t image/png < "$file" || true   # like Windows: on the clipboard too
         sound screenshot
-        ipc shot show "$file"
+        ipc shot thumb "$file"
     fi
 }
 

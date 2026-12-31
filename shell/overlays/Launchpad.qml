@@ -72,7 +72,8 @@ PanelWindow {
         onWheel: ev => {
             // two fingers: the page is stuck to them, and flies on with their speed on release
             if (ev.pixelDelta.x !== 0 || ev.pixelDelta.y !== 0) {
-                pages.drag(Math.abs(ev.pixelDelta.x) >= Math.abs(ev.pixelDelta.y) ? ev.pixelDelta.x : ev.pixelDelta.y)
+                // the desktop slows scrolling down (scroll_factor); a page has to keep up with the hand
+                pages.drag((Math.abs(ev.pixelDelta.x) >= Math.abs(ev.pixelDelta.y) ? ev.pixelDelta.x : ev.pixelDelta.y) * (Motion.spec("launchpad.finger").gain || 1))
                 if (ev.phase === Qt.ScrollEnd) pages.release()
                 return
             }
@@ -104,9 +105,11 @@ PanelWindow {
             held = false
             letGo.stop()
             const v = Date.now() - last > 80 ? 0 : speed
-            // where it would coast to decides the page, never more than one away
-            const to = Math.round(-(pageSpring.value + v * 0.18) / win.width)
-            win.page = Math.max(0, Math.min(win.pages - 1, Math.max(win.page - 1, Math.min(win.page + 1, to))))
+            // a flick turns the page however short it was; a slow drag does from a third of the way.
+            // Never more than one page, and moving back towards the old one stays on it.
+            const f = Motion.spec("launchpad.finger"), done = -pageSpring.value / win.width - win.page
+            const dir = Math.abs(v) > (f.flick || 250) ? (v < 0 ? 1 : -1) : Math.abs(done) > (f.far || 0.33) ? Math.sign(done) : 0
+            if (dir * done > 0) win.page = Math.max(0, Math.min(win.pages - 1, win.page + dir))
             pageSpring.from(pageSpring.value, v)
         }
     }

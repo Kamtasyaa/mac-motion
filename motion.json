@@ -34,6 +34,7 @@
         "stack": { "response": 0.4, "damping": 1.0 }
     },
     "launchpad": {
+        "finger": { "gain": 2.4, "flick": 250, "far": 0.33 },
         "open":  { "response": 0.38, "damping": 1.0, "from": 1.08 },
         "page":  { "response": 0.4, "damping": 1.0 },
         "press": { "response": 0.18, "damping": 0.8 }
