@@ -30,6 +30,8 @@
 #include <hyprland/src/config/shared/animation/AnimationTree.hpp>
 #include <hyprland/src/animation/AnimationManager.hpp>
 #include <hyprland/src/managers/input/InputManager.hpp>
+#include <hyprland/src/pointer/PointerManager.hpp>
+#include <hyprland/src/managers/SeatManager.hpp>
 #include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/protocols/core/Compositor.hpp>
@@ -78,7 +80,9 @@ namespace {
         PHLMONITORREF            monitor;
         std::string              home;             // workspace it goes back to
         bool                     minimizing = true;
+        bool                     active     = false; // drawn with the look of the focused window
         Motion::SState           p;                // 0 = the window at rest, 1 = in the Dock
+        Motion::SState           lead;             // what p is drawn after (Spring.hpp, follow)
         Funnel::SBox             frame, tile;      // global logical px; tile = {centre x, centre y, size}
         SP<Render::IFramebuffer> picture;
         SP<Render::IFramebuffer> shade;            // as it was at the start, with its shadow
@@ -96,7 +100,7 @@ namespace {
 
     std::vector<std::unique_ptr<SFlight>> g_flights;
     std::map<std::string, std::string>    g_thumbs; // address → file, while the window is minimised
-    std::map<std::string, Motion::SSpec>  g_specs = {{"minimize", {0.75, 0.8}}, {"restore", {0.5, 1.0}}};
+    std::map<std::string, Motion::SSpec>  g_specs = {{"minimize", {0.75, 0.8}}, {"restore", {0.55, 0.88, 0.5}}};
     double                                g_freeze = -1; // debug: hold every flight at this progress
     bool                                  g_tickQueued = false;
     bool                                  g_alive      = false;
@@ -246,8 +250,24 @@ namespace {
     // The live picture has no shadow and no blur in it: in a snapshot there is nothing behind the
     // window, so a translucent title bar would come out over its own shadow, or over blurred black.
     // Both are added when the picture is drawn; the shadow comes from one extra picture (shade).
+    // The window has no focus while it is parked, and its title bar's buttons would go grey for the
+    // flight and flash into colour on arrival. For the picture only, it is the focused one.
+    struct SFocused {
+        PHLWINDOWREF before;
+        bool         on = false;
+        SFocused(const PHLWINDOW& w, bool wanted) : on(wanted) {
+            if (on)
+                before = std::exchange(Desktop::focusState()->m_focusWindow, PHLWINDOWREF{w});
+        }
+        ~SFocused() {
+            if (on)
+                Desktop::focusState()->m_focusWindow = before;
+        }
+        SFocused(const SFocused&) = delete;
+    };
     bool takePicture(SFlight& f, const PHLWINDOW& w) {
         SShown                     shown(w->m_workspace);
+        SFocused                   focused(w, f.active);
         CConfigValue<Config::BOOL> blur("decoration:blur:enabled"), shadow("decoration:shadow:enabled");
         const bool                 BLUR = *blur, SHADOW = *shadow;
         const auto                 take = [&w] {
@@ -707,13 +727,13 @@ void main() {
             const double DT = f->started ? std::clamp(std::chrono::duration<double>(NOW - f->last).count(), 0.0, 0.05) : 0;
             f->last         = NOW;
             const double TO = f->minimizing ? 1 : 0;
-            f->p            = Motion::step(f->p, TO, g_specs[f->minimizing ? "minimize" : "restore"], DT);
+            f->p            = Motion::follow(f->p, f->lead, TO, g_specs[f->minimizing ? "minimize" : "restore"], DT);
             if (f->minimizing && f->p.x >= 0.998) { // it hits the Dock with speed left; the tile takes over
                 f->p        = {1, 0};
                 f->landed   = true;
                 f->landedAt = NOW;
                 post("landed," + f->address);
-            } else if (!f->minimizing && f->p.x <= 0.0015)
+            } else if (!f->minimizing && f->p.x <= (f->scale ? 0.0015 : 0.01)) // the funnel is within half a pixel here
                 f->p = {0, 0};
             if (g_tracing)
                 g_trace += std::format("{:.3f} {} {:.5f} {:.4f}\n", std::chrono::duration<double, std::milli>(NOW.time_since_epoch()).count(), f->address, f->p.x, f->p.v);
@@ -758,6 +778,9 @@ void main() {
         if (!W || !W->mapped())
             return "no such window";
         if (auto* f = flightOf(W)) { // already on its way: turn around, position and speed as they are
+            if (f->minimizing != minimizing)
+                f->lead = f->p;
+            f->active |= !minimizing;
             f->minimizing = minimizing;
             f->tile       = tile;
             f->landed     = false;
@@ -775,8 +798,10 @@ void main() {
         f->address    = addressOf(W);
         f->monitor    = MON;
         f->minimizing = minimizing;
+        f->active     = !minimizing || Desktop::focusState()->window() == W; // it gets the focus on arrival
         f->tile       = tile;
         f->p          = {minimizing ? 0.0 : 1.0, 0};
+        f->lead       = f->p;
         f->last       = Clock::now();
         f->frame      = frameOf(W);
         f->scale      = style == "scale";
@@ -847,6 +872,26 @@ void main() {
             in >> how;
             g_withoutMomentum = how == "off";
             Momentum::forget();
+            return "ok";
+        }
+        if (verb == "hand") { // hand X Y [down|up]: the pointer, moved in the layout, with its left button
+            double      x = 0, y = 0;
+            std::string how;
+            in >> x >> y >> how;
+            const uint32_t T = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
+            Pointer::mgr()->warpTo(Vector2D{x, y});
+            g_pInputManager->simulateMouseMovement();
+            if (!how.empty())
+                g_pInputManager->onMouseButton({.timeMs = T, .button = 272, .state = how == "down" ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED}, nullptr);
+            g_pSeatManager->sendPointerFrame();
+            return "ok";
+        }
+        if (verb == "scroll") { // scroll DX: two fingers sideways on a trackpad; 0 = lifted
+            double dx = 0;
+            in >> dx;
+            const uint32_t T = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
+            g_pInputManager->onMouseWheel({.timeMs = T, .source = WL_POINTER_AXIS_SOURCE_FINGER, .axis = WL_POINTER_AXIS_HORIZONTAL_SCROLL, .delta = dx});
+            g_pSeatManager->sendPointerFrame();
             return "ok";
         }
         if (verb == "swipe") { // swipe begin FINGERS · swipe update DX · swipe end, as from a trackpad
@@ -922,12 +967,12 @@ void main() {
         return 1;
     }
 
-    // hl.plugin.mac_motion.spec("minimize", response, damping): from motion.json, by hypr/mac-motion.lua
+    // hl.plugin.mac_motion.spec("minimize", response, damping[, ramp]): from motion.json, by hypr/mac-motion.lua
     int luaSpec(lua_State* L) {
         const char*  NAME = luaL_checkstring(L, 1);
-        const double R = luaL_checknumber(L, 2), D = luaL_checknumber(L, 3);
-        if (R > 0.02 && R < 10 && D > 0.05 && D < 10)
-            g_specs[NAME] = {R, D};
+        const double R = luaL_checknumber(L, 2), D = luaL_checknumber(L, 3), RAMP = luaL_optnumber(L, 4, 0);
+        if (R > 0.02 && R < 10 && D > 0.05 && D < 10 && RAMP >= 0 && RAMP < 10)
+            g_specs[NAME] = {R, D, RAMP};
         return 0;
     }
 }

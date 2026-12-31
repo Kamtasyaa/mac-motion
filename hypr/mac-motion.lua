@@ -100,7 +100,7 @@ end
 if hl.plugin.mac_motion then
     for _, name in ipairs({ "minimize", "restore" }) do
         local s = spec["genie." .. name]
-        if s then hl.plugin.mac_motion.spec(name, s.response, s.damping) end
+        if s then hl.plugin.mac_motion.spec(name, s.response, s.damping, s.ramp or 0) end
     end
 end
 

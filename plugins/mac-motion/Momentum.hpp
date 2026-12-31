@@ -24,6 +24,7 @@
 #define protected public
 #include <hyprutils/animation/AnimatedVariable.hpp>
 #include <hyprland/src/managers/input/UnifiedWorkspaceSwipeGesture.hpp>
+#include <hyprland/src/desktop/state/FocusState.hpp>
 #undef private
 #undef protected
 #include "Spring.hpp"

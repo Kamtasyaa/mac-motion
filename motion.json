@@ -57,7 +57,7 @@
     },
     "genie": {
         "minimize": { "response": 0.75, "damping": 0.8 },
-        "restore":  { "response": 0.5, "damping": 1.0 }
+        "restore":  { "response": 0.55, "damping": 0.88, "ramp": 0.5 }
     },
     "layers": {
         "in":  { "duration": 0.1 },
