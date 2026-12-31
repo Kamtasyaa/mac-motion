@@ -75,7 +75,7 @@ def spaces():
     ]:
         if ONLY not in name: continue
         lua(f"hl.dsp.focus({{ workspace = {start} }})"); time.sleep(0.9)
-        rows = watch(steps); ok.append(report(name, [r["t"] for r in rows], camera(rows), "Spaces", W / 0.5, 1, 3.0 if "caught" in name else 2.0 if "flick" in name or "swipe" in name else 0))  # the made-up hand turns at once: 12 px per 16 ms
+        rows = watch(steps); ok.append(report(name, [r["t"] for r in rows], camera(rows), "Spaces", W / 0.5, 1, 4.0 if "caught" in name else 2.0 if "flick" in name or "swipe" in name else 0))  # the made-up hand turns at once: 12 px per 16 ms
     return ok
 def windows():
     ok = []

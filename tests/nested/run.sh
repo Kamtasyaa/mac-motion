@@ -15,7 +15,8 @@ inside() {
     [ -S "$(dirname "$sock")/.socket2.sock" ] || { echo "no event socket" >&2; return 1; }
     sig=$(basename "$(dirname "$sock")")
     way=$(basename "$(ls "$RT"/wayland-* | grep -v lock | head -1)")
-    env -u DISPLAY XDG_RUNTIME_DIR="$RT" HYPRLAND_INSTANCE_SIGNATURE="$sig" WAYLAND_DISPLAY="$way" "$@"
+    if [ -f "$RT/home" ]; then MM_RT="$RT" MM_SIG="$sig" "$HERE/../home.sh" env WAYLAND_DISPLAY="$way" "$@"
+    else env -u DISPLAY XDG_RUNTIME_DIR="$RT" HYPRLAND_INSTANCE_SIGNATURE="$sig" WAYLAND_DISPLAY="$way" "$@"; fi
 }
 case "$1" in
 start)
@@ -23,7 +24,10 @@ start)
     mkdir -p -m700 "$RT"
     XDG_RUNTIME_DIR="$HOST_RT" hyprctl eval \
         'hl.window_rule({ name = "mac-motion-test", match = { class = "^aquamarine$" }, workspace = "special:mac-motion-test silent", no_initial_focus = true })' >/dev/null
-    env -u HYPRLAND_INSTANCE_SIGNATURE -u DISPLAY -u NOTIFY_SOCKET \
+    # `home` as the third word: everything as installed in the rehearsal home, cut off from the real one
+    CLEAN=(env -u HYPRLAND_INSTANCE_SIGNATURE -u DISPLAY -u NOTIFY_SOCKET)
+    if [ "${3:-}" = home ]; then touch "$RT/home"; export MM_RT="$RT"; CLEAN=("$HERE/../home.sh" env); fi
+    "${CLEAN[@]}" \
         XDG_RUNTIME_DIR="$RT" WAYLAND_DISPLAY="$HOST_RT/${WAYLAND_DISPLAY:-wayland-1}" \
         HYPRLAND_NO_SD_NOTIFY=1 HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_SD_TARGET=1 HYPRLAND_NO_CRASHREPORTER=1 \
         setsid Hyprland --config "$CFG" >"$RT/log" 2>&1 </dev/null &
