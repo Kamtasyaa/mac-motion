@@ -26,7 +26,7 @@ PanelWindow {
     readonly property bool autohide: Settings.s.dockAutohide
     property bool revealed: !autohide || hoverArea.containsMouse || dragIndex >= 0 || Shell.popup === "ctx" && Shell.popupScreen === modelData
 
-    visible: primary && !remapping
+    visible: primary && !overGame.remapping
     anchors { bottom: true; left: true; right: true }
     implicitHeight: dockH + margin + (magnify ? Math.ceil(size * (maxScale - 1)) : 0) + 40
     exclusiveZone: autohide ? 0 : dockH + margin
@@ -36,13 +36,8 @@ PanelWindow {
     // the glass goes exactly on the Dock's shape (not its shadow): Hyprland's blur and hyprglass's
     // refraction both read this region
     BackgroundEffect.blurRegion: Region { item: glass; radius: glass.radius }
-    // over a fullscreen game only while you're tabbed out of it
-    readonly property bool overGame: Wm.fullscreenBehind(modelData)
-    WlrLayershell.layer: overGame ? WlrLayer.Overlay : WlrLayer.Top
-    // a mapped layer surface keeps its layer, so remap to move it
-    property bool remapping: false
-    onOverGameChanged: { remapping = true; remapTimer.restart() }
-    Timer { id: remapTimer; interval: 30; onTriggered: dock.remapping = false }
+    OverGame { id: overGame; screen: dock.modelData }
+    WlrLayershell.layer: overGame.level
 
     mask: Region { item: revealed ? hitRect : hotStrip }
     Item { id: hotStrip; anchors.bottom: parent.bottom; width: parent.width; height: 2 }
