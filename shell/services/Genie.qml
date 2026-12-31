@@ -40,7 +40,7 @@ Singleton {
 
     // the Dock makes room, magnifies, hides: keep telling the plugin where the tile is
     FrameAnimation {
-        running: { root.rev; return Object.values(root.flights).some(f => !f.landed && !f.over) }
+        running: { root.rev; return Object.values(root.flights).some(f => !f.landed && !f.over) && root.available }
         onTriggered: {
             for (const a in root.flights) {
                 const f = root.flights[a], dock = Shell.docks[f.screen]
@@ -109,7 +109,10 @@ Singleton {
     // without the plugin Hyprland answers with an error and nothing comes back: not available
     function ping() {
         available = false
+        silent.restart()
         Hyprland.dispatch("hl.plugin.mac_motion and hl.plugin.mac_motion.send(\"hello\") or hl.dsp.no_op()")
     }
+    // the plugin is gone, and whatever it was drawing with it
+    Timer { id: silent; interval: 400; onTriggered: if (!root.available) { root.flights = ({}); root.rev++ } }
     Component.onCompleted: ping()
 }

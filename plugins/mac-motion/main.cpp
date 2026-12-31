@@ -918,6 +918,8 @@ APICALL EXPORT void PLUGIN_EXIT() {
     // nobody may stay parked without a Dock tile to come back from: the shell shows one for every
     // parked window, so letting the flights go is enough
     g_flights.clear();
+    while (!g_thumbs.empty())
+        dropThumb(g_thumbs.begin()->first);
     if (g_command)
         HyprlandAPI::unregisterHyprCtlCommand(PHANDLE, g_command);
     HyprlandAPI::removeLuaFunction(PHANDLE, "mac_motion", "spec");
