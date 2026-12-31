@@ -36,13 +36,13 @@ PanelWindow {
 
     property real t: 0            // 0 = windows where they are, 1 = spread out
     onVisibleChanged: { if (visible) { t = 0; anim.restart(); keys.forceActiveFocus() } }
-    NumberAnimation { id: anim; target: win; property: "t"; to: 1; duration: 320; easing.type: Easing.OutCubic }
+    NumberAnimation { id: anim; target: win; property: "t"; to: 1; duration: 440; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] }
     function close(then) {
         out.then = then || null
         out.restart()
     }
     NumberAnimation {
-        id: out; target: win; property: "t"; to: 0; duration: 220; easing.type: Easing.InOutQuad
+        id: out; target: win; property: "t"; to: 0; duration: 340; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1]
         property var then: null
         onFinished: { Shell.missionOpen = false; Shell.exposeApp = ""; if (then) then() }
     }

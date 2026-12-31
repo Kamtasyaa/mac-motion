@@ -52,8 +52,8 @@ PanelWindow {
     onVisibleChanged: {
         if (visible) { search.text = ""; category = "All"; page = 0; t = 0; inAnim.restart(); search.forceActiveFocus() }
     }
-    NumberAnimation { id: inAnim; target: win; property: "t"; to: 1; duration: 260; easing.type: Easing.OutCubic }
-    NumberAnimation { id: outAnim; target: win; property: "t"; to: 0; duration: 180; easing.type: Easing.InQuad; onFinished: Shell.launchpadOpen = false }
+    NumberAnimation { id: inAnim; target: win; property: "t"; to: 1; duration: 380; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] }
+    NumberAnimation { id: outAnim; target: win; property: "t"; to: 0; duration: 200; easing.type: Easing.OutCubic; onFinished: Shell.launchpadOpen = false }
     function close() { outAnim.restart() }
     function launch(e) { Apps.launch(e); close() }
 
@@ -139,7 +139,7 @@ PanelWindow {
             clip: false
             Row {
                 x: -win.page * win.width
-                Behavior on x { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+                Behavior on x { NumberAnimation { duration: 460; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } }
                 spacing: win.width - pagesView.width
                 Repeater {
                     model: win.pages

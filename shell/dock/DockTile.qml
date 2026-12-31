@@ -47,11 +47,11 @@ Item {
 
     // new tiles grow in (a window minimised, an app launched), like the Dock opening a gap
     property real appear: 0
-    NumberAnimation on appear { from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic }
+    NumberAnimation on appear { from: 0; to: 1; duration: 320; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] }
 
     width: collapsed ? 0 : (sz + 4) * appear
     height: baseSize
-    Behavior on width { enabled: !tile.magnify || tile.held; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+    Behavior on width { enabled: !tile.magnify || tile.held; NumberAnimation { duration: 260; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } }
     transform: Translate { x: tile.shift }
     Behavior on shift { enabled: tile.shiftAnim; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
@@ -148,6 +148,8 @@ Item {
         // minimised windows carry their app's icon as a badge, like macOS
         Image {
             visible: tile.minimizedWindow
+            opacity: tile.ghosted ? 0 : 1      // fades in once the window has landed
+            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutQuad } }
             width: parent.width * 0.38; height: width
             anchors.right: parent.right; anchors.bottom: parent.bottom
             source: tile.iconSource

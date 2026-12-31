@@ -65,7 +65,7 @@ PanelWindow {
     readonly property real baseMouse: hoverArea.mx - baseLeft
     function slotOf(i) { return i * tileW + tileW / 2 + (i >= itemModel.count ? 17 : 0) }
     property real magAmount: magnify && hovering && dragIndex < 0 ? 1 : 0
-    Behavior on magAmount { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+    Behavior on magAmount { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
     // ---- model --------------------------------------------------------------------------
     readonly property var defaultPins: {
@@ -190,6 +190,18 @@ PanelWindow {
     // minimise = the slot its tile is about to take (end of the minimised group, after the row
     // re-centres around the new tile)
     Component.onCompleted: { Shell.docks[modelData.name] = dock; sync() }
+    // the tile a window being minimised lands on, once the Dock has made room for it (else null)
+    function liveTarget(address) {
+        if (!dock.revealed) return null
+        for (let i = 0; i < minRep.count; i++) {
+            const t = minRep.itemAt(i)
+            if (t && t.key === address) {
+                const c = t.iconCentre()
+                return { x: c.x, y: dock.modelData.height - dock.height + c.y, w: c.w }
+            }
+        }
+        return null
+    }
     function minTarget(address, restore) {
         const top = dock.modelData.height - dock.height
         const hiddenY = dock.modelData.height
@@ -360,7 +372,7 @@ PanelWindow {
         height: dock.dockH
         x: (dock.width - width) / 2
         y: dock.height - height - dock.margin + (dock.revealed ? 0 : dock.dockH + dock.margin + 4)
-        Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+        Behavior on y { NumberAnimation { duration: 380; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } }
 
         RectangularShadow {
             anchors.fill: glass
@@ -455,7 +467,7 @@ PanelWindow {
                     amount: dock.magAmount
                     held: dock.dragIndex >= 0
                     // the minimise / restore effect is drawing this window right now
-                    ghosted: !!Shell.minFx && Shell.minFx.address === uid
+                    ghosted: !!Shell.minFx && Shell.minFx.address === uid && !Shell.minTileShown
                     onActivated: Wm.unminimize(win)
                     onContext: (x, y) => dock.ctx(x, y, [
                         { text: "Open", action: () => Wm.unminimize(win) },

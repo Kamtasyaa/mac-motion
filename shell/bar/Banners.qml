@@ -43,7 +43,7 @@ PanelWindow {
                     interval: card.item && card.item.n.expireTimeout > 0 ? Math.max(3000, card.item.n.expireTimeout) : 5000
                     onTriggered: Notifs.hideBanner(card.modelData)
                 }
-                NumberAnimation on x { from: 380; to: 0; duration: 320; easing.type: Easing.OutCubic }
+                NumberAnimation on x { from: 380; to: 0; duration: 480; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] }
             }
         }
     }

@@ -35,10 +35,29 @@ PanelWindow {
 
     onJobChanged: {
         started = false
-        if (!job) return
+        if (!job) { Shell.minTileShown = false; return }
+        Shell.minTileShown = job.restore
+        targetX = job.tx; targetY = job.ty; targetW = job.tw
         p = job.restore ? 1 : 0
         giveUp.restart()
         if (cacheUrl && cached.status === Image.Ready) settle.restart()
+    }
+    // Where the picture lands. The Dock re-centres its row while the window is on its way, so the
+    // second half of the flight steers onto the tile's real place.
+    property real targetX: 0
+    property real targetY: 0
+    property real targetW: 48
+    // the still as the tile shows it: fitted into the icon square less the tile's 4 % margins
+    readonly property real fit: 0.92 * targetW / Math.max(1, shot.width, shot.height)
+    onPChanged: {
+        if (!job || job.restore || !started || p < 0.35) return
+        const d = Shell.docks[modelData.name]
+        const t = d && d.liveTarget ? d.liveTarget(job.address) : null
+        if (!t) return
+        const s = Math.min(1, (p - 0.35) / 0.4), k = s * s * (3 - 2 * s)
+        targetX = job.tx + (t.x - job.tx) * k
+        targetY = job.ty + (t.y - job.ty) * k
+        targetW = job.tw + (t.w - job.tw) * k
     }
     function begin() {
         if (!job || started) return
@@ -49,6 +68,7 @@ PanelWindow {
         frame.scheduleUpdate()
         started = true
         giveUp.stop()
+        if (job.restore) tileAway.restart()
         if (!job.restore) {
             // keep a still of the window (Dock tile + restore), then take the real window away;
             // the frozen frame covers it, so swapping a frame later is invisible
@@ -68,8 +88,10 @@ PanelWindow {
         const j = job
         if (!j) return
         if (j.restore) { j.swap(); doneLater.restart() }   // window back first, then drop the frame once it has faded in
-        else Shell.minFx = null
+        else { Shell.minTileShown = true; landed.restart() }   // tile first, picture two frames later
     }
+    Timer { id: landed; interval: 40; onTriggered: { Shell.minFx = null; Shell.minTileShown = false } }
+    Timer { id: tileAway; interval: 34; onTriggered: Shell.minTileShown = false }
     // grab never called back: minimise anyway
     Timer { id: swapLate; interval: 150; property var fn: null; onTriggered: if (fn) { fn(); fn = null } }
     // no frame within 250 ms (capture unsupported, window gone): just do it without the show
@@ -81,8 +103,8 @@ PanelWindow {
     Timer { id: settle; interval: 50; onTriggered: win.begin() }   // let a frame reach the texture
     NumberAnimation {
         id: anim; target: win; property: "p"
-        duration: win.genie ? 520 : 320
-        easing.type: win.genie ? Easing.InOutSine : Easing.InOutQuad
+        duration: win.genie ? 500 : 300
+        easing.type: win.genie ? Easing.Linear : Easing.InOutQuad   // the genie shader eases each phase itself
         onFinished: win.finish()
     }
 
@@ -115,6 +137,7 @@ PanelWindow {
         // frozen from the moment the animation starts (begin() asks for that one grab), so the
         // window can be swapped away underneath; the restore still is static anyway
         live: !win.started || !!win.cacheUrl
+        smooth: true; mipmap: true          // no shimmer while it shrinks to icon size
         visible: false
     }
 
@@ -124,12 +147,14 @@ PanelWindow {
         x: shot.x; y: shot.y; width: shot.width; height: shot.height
         property variant source: frame
         property real progress: win.p
-        property real tx: win.job ? win.job.tx - win.job.x : 0
-        property real ty: win.job ? win.job.ty - win.job.y : 0
-        property real tw: win.job ? win.job.tw : 48
+        property real tx: win.targetX - x
+        property real ty: win.targetY - y
+        property real tw: width * win.fit
+        property real th: height * win.fit
         property real ww: width
         property real wh: height
-        mesh: GridMesh { resolution: Qt.size(2, 48) }
+        property real radius: 12
+        mesh: GridMesh { resolution: Qt.size(8, 160) }
         vertexShader: Qt.resolvedUrl("../shaders/genie.vert.qsb")
         fragmentShader: Qt.resolvedUrl("../shaders/genie.frag.qsb")
     }
@@ -139,13 +164,12 @@ PanelWindow {
     ShaderEffect {
         visible: win.started && !win.genie
         property variant source: frame
-        readonly property real tw: win.job ? win.job.tw : 48
-        readonly property real th: tw * shot.height / Math.max(1, shot.width)
-        x: win.job ? shot.x + (win.job.tx - tw / 2 - shot.x) * win.p : 0
-        y: win.job ? shot.y + (win.job.ty - th / 2 - shot.y) * win.p : 0
+        readonly property real tw: shot.width * win.fit
+        readonly property real th: shot.height * win.fit
+        x: win.job ? shot.x + (win.targetX - tw / 2 - shot.x) * win.p : 0
+        y: win.job ? shot.y + (win.targetY - th / 2 - shot.y) * win.p : 0
         width: shot.width + (tw - shot.width) * win.p
         height: shot.height + (th - shot.height) * win.p
-        opacity: 1 - Math.max(0, win.p - 0.85) / 0.15
     }
 
     // ---- Dock drag ghost / poof ---------------------------------------------------------------

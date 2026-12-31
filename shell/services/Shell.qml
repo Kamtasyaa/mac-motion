@@ -48,6 +48,9 @@ Singleton {
 
     // ---- minimise / restore animation (overlays/MinimizeFx.qml) -------------------------------
     property var docks: ({})             // screen name → Dock (registers itself)
+    // the window's Dock tile is drawn although the effect runs: until the flying picture is on
+    // screen (restore) and from the moment it has landed (minimise), so neither end blinks
+    property bool minTileShown: false
     property var minFx: null             // { screen, address, x, y, w, h, tx, ty, tw, restore, swap }
     function animateMinimize(c, restore, swap) {
         if (minFx || !c || !c.at || !c.size) return false
