@@ -16,6 +16,7 @@
 // The idea of a window's snapshot poured by a plugin was studied in shlok-shinde/hyprglass
 // (BSD-3-Clause, src/Genie.cpp); no code was taken from it.
 #include "Funnel.hpp"
+#include "Momentum.hpp"
 #include "Spring.hpp"
 
 #include <hyprland/src/plugins/PluginAPI.hpp>
@@ -28,6 +29,7 @@
 #include <hyprland/src/config/ConfigValue.hpp>
 #include <hyprland/src/config/shared/animation/AnimationTree.hpp>
 #include <hyprland/src/animation/AnimationManager.hpp>
+#include <hyprland/src/managers/input/InputManager.hpp>
 #include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/protocols/core/Compositor.hpp>
@@ -99,7 +101,7 @@ namespace {
     bool                                  g_tickQueued = false;
     bool                                  g_alive      = false;
     unsigned                              g_serial     = 0;
-    CHyprSignalListener                   g_pre, g_stage, g_closed;
+    CHyprSignalListener                   g_pre, g_stage, g_closed, g_swipe;
     SP<IPC::Socket1::SCommand>            g_command;
 
     bool                                  g_tracing = false; // tests: one line per frame
@@ -606,6 +608,27 @@ void main() {
         }).detach();
     }
 
+    bool g_withoutMomentum = false; // only ever set by a test
+#ifdef MM_TEST
+    // one line per frame: offsets of the Spaces, place and size of the windows
+    bool        g_watching = false;
+    std::string g_watched;
+    void        watchFrame(const PHLMONITOR& m) {
+        if (!g_watching)
+            return;
+        g_watched += std::format("{:.3f}", std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count());
+        for (const auto& ref : State::Workspace::state()->workspaces())
+            if (const auto WS = ref.lock(); WS && WS->m_monitor == m && WS->type() != Workspace::eWorkspaceType::SPECIAL)
+                g_watched += std::format(" s{}={:.2f}{}", WS->addressableName(), WS->m_renderOffset->value().x, WS->m_renderOffset->isBeingAnimated() ? "*" : "");
+        for (const auto& w : Desktop::windowState()->windows())
+            if (w->mapped()) {
+                const auto P = w->positionAnimation()->value(), S = w->sizeAnimation()->value();
+                g_watched += std::format(" {}={:.2f},{:.2f},{:.2f},{:.2f},{:.3f}", addressOf(w), P.x, P.y, S.x, S.y, w->presentation().alphaValue(Desktop::View::WINDOW_ALPHA_FADE));
+            }
+        g_watched += "\n";
+    }
+#endif
+
     // ---- life of a flight ------------------------------------------------------------------------
     void park(const PHLWINDOW& w, const std::string& ws) {
         lua(std::format("hl.dsp.window.move({{ workspace = \"{}\", window = \"address:{}\", follow = false }})", ws, addressOf(w)));
@@ -820,6 +843,31 @@ void main() {
             return std::exchange(g_trace, "") + "ok";
         }
 #ifdef MM_TEST
+        if (verb == "watch") { // starts over, returns what there was
+            g_watching = true;
+            return std::exchange(g_watched, "") + "ok";
+        }
+        if (verb == "momentum") {
+            std::string how;
+            in >> how;
+            g_withoutMomentum = how == "off";
+            Momentum::forget();
+            return "ok";
+        }
+        if (verb == "swipe") { // swipe begin FINGERS · swipe update DX · swipe end, as from a trackpad
+            std::string what;
+            double      x = 3;
+            in >> what >> x;
+            const uint32_t T = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
+            static uint32_t fingers = 3;
+            if (what == "begin")
+                g_pInputManager->onSwipeBegin({.timeMs = T, .fingers = fingers = uint32_t(x)});
+            else if (what == "update")
+                g_pInputManager->onSwipeUpdate({.timeMs = T, .fingers = fingers, .delta = Vector2D{x, 0.0}});
+            else
+                g_pInputManager->onSwipeEnd({.timeMs = T});
+            return "ok";
+        }
         if (verb == "film") { // film X Y W H (px) … film stop FILE: raw RGBA frames, FILE.times
             std::string a;
             in >> a;
@@ -900,7 +948,18 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         throw std::runtime_error("[mac-motion] built for another Hyprland version");
 
     g_alive   = true;
-    g_pre     = Event::bus()->m_events.render.pre.listen([](PHLMONITOR m) { onPre(m); });
+    g_pre     = Event::bus()->m_events.render.pre.listen([](PHLMONITOR m) {
+        if (!g_withoutMomentum)
+            Momentum::beforeFrame(m);
+#ifdef MM_TEST
+        watchFrame(m);
+#endif
+        onPre(m);
+    });
+    g_swipe   = Event::bus()->m_events.gesture.swipe.update.listen([](IPointer::SSwipeUpdateEvent, Event::SCallbackInfo&) {
+        if (const auto G = g_pUnifiedWorkspaceSwipe.get(); G && G->isGestureInProgress())
+            Momentum::adopt(G->m_monitor.lock());
+    });
     g_stage   = Event::bus()->m_events.render.stage.listen([](const Event::SRenderStageEvent& e) { onStage(e); });
     g_closed  = Event::bus()->m_events.window.close.listen([](PHLWINDOW w) { dropThumb(addressOf(w)); });
     g_command = HyprlandAPI::registerHyprCtlCommand(
@@ -915,6 +974,8 @@ APICALL EXPORT void PLUGIN_EXIT() {
     g_pre.reset();
     g_stage.reset();
     g_closed.reset();
+    g_swipe.reset();
+    Momentum::forget();
     // nobody may stay parked without a Dock tile to come back from: the shell shows one for every
     // parked window, so letting the flights go is enough
     g_flights.clear();

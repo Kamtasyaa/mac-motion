@@ -46,6 +46,20 @@ hl.animation({ leaf = "layers",        enabled = true, speed = ds("layers.in", 0
 hl.animation({ leaf = "fadeLayersIn",  enabled = true, speed = ds("layers.in", 0.1),  bezier = "mm-fade" })
 hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = ds("layers.out", 0.18), bezier = "mm-fade" })
 
+-- three or four fingers slide the Spaces, following the hand (there is nothing to slide with only one).
+-- distance and ratio are guesses at what a Mac trackpad does
+do
+    local s = spec["window.swipe"] or {}
+    hl.config({ gestures = {
+        workspace_swipe_distance = math.floor(s.distance or 420),
+        workspace_swipe_cancel_ratio = s.ratio or 0.4,
+        workspace_swipe_min_speed_to_force = math.floor(s.force or 12),
+        workspace_swipe_create_new = false,
+        workspace_swipe_direction_lock = false,
+    } })
+    for _, n in ipairs({ 3, 4 }) do hl.gesture({ fingers = n, direction = "horizontal", action = "workspace" }) end
+end
+
 -- the plugin (genie with live windows). Not loaded, or built for another Hyprland: the shell does it.
 if hl.plugin.mac_motion then
     for _, name in ipairs({ "minimize", "restore" }) do
