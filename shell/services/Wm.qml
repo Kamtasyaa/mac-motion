@@ -117,6 +117,7 @@ Singleton {
     function exec(cmd) { dispatch("hl.dsp.exec_cmd(" + q(cmd) + ")") }
     function focusWindow(c) {
         if (!c) return
+        if (isMinimized(c)) { unminimize(c); return }
         if (c.workspace.name.startsWith("special:orchard-"))
             dispatch("hl.dsp.window.move({ workspace = " + q(focusedWorkspace) + ", window = " + sel(c.address) + " })")
         dispatch("hl.dsp.focus({ window = " + sel(c.address) + " })")
@@ -163,13 +164,19 @@ Singleton {
     function minimize(c) {
         c = c || activeClient
         if (!c) return
+        if (Genie.available) {                              // the plugin knows the window itself
+            c = clients.find(w => w.address === c.address) || c
+            if (c.workspace && (!isMinimized(c) || Genie.restoring(c.address))) { minimizeNow(c); return }
+            if (c.workspace) return
+        }
         withFresh(c, fresh => minimizeNow(fresh))
     }
     function minimizeNow(c) {
         // remember its Space and screen: restoring puts it back there, like macOS
         if (c.workspace && !String(c.workspace.name).startsWith("special:"))
             minFrom[c.address] = { workspace: c.workspace.name, monitor: c.monitor }
-        const go = () => dispatch("hl.dsp.window.move({ workspace = " + q(minimizedWs) + ", window = " + sel(c.address) + ", follow = false })")
+        if (Genie.start(c, false, "")) return
+        const go = () => moveNow(c, false)
         if (!Shell.animateMinimize(c, false, go)) go()
     }
     function hideApp(cls) {
@@ -187,18 +194,31 @@ Singleton {
     }
     property var minFrom: ({})          // address → { workspace, monitor } it was minimised from
     function unminimize(c) {
-        if (c) withFresh(c, fresh => unminimizeNow(fresh))
+        if (!c) return
+        if (Genie.available) unminimizeNow(c)
+        else withFresh(c, fresh => unminimizeNow(fresh))
     }
     function unminimizeNow(c) {
         const from = minFrom[c.address]
-        const back = () => {
-            delete minFrom[c.address]
-            if (!from) { focusWindow(c); return }
-            dispatch("hl.dsp.window.move({ workspace = " + q(from.workspace) + ", window = " + sel(c.address) + " })")
-            dispatch("hl.dsp.focus({ window = " + sel(c.address) + " })")
-            dispatch("hl.dsp.window.bring_to_top()")
-        }
+        const ws = from ? from.workspace : String(focusedWorkspace)
+        // a window that goes back to another Space slides in with it
+        const mon = from ? Hyprland.monitors.values.find(m => m.id === from.monitor) : null
+        const here = !from || !!mon && !!mon.activeWorkspace && mon.activeWorkspace.name === ws
+        if (here && Genie.start(c, true, ws)) return
+        const back = () => moveNow(c, true)
         if (!Shell.animateMinimize(c, true, back)) back()
+    }
+    // without any animation of ours
+    function moveNow(c, restore) {
+        if (!restore) {
+            dispatch("hl.dsp.window.move({ workspace = " + q(minimizedWs) + ", window = " + sel(c.address) + ", follow = false })")
+            return
+        }
+        const from = minFrom[c.address]
+        delete minFrom[c.address]
+        dispatch("hl.dsp.window.move({ workspace = " + q(from ? from.workspace : focusedWorkspace) + ", window = " + sel(c.address) + " })")
+        dispatch("hl.dsp.focus({ window = " + sel(c.address) + " })")
+        dispatch("hl.dsp.window.bring_to_top()")
     }
     function toggleZoom(c) {
         c = c || activeClient

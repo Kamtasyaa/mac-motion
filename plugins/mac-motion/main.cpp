@@ -10,6 +10,7 @@
 //   hyprctl macmotion restore  ADDR X Y W WORKSPACE
 //   hyprctl macmotion target   ADDR X Y W             the tile moved (the Dock is making room)
 //   hyprctl macmotion release  ADDR                   the tile shows the thumbnail: stop drawing
+// (the shell sends the same words through hl.plugin.mac_motion.send)
 // events on socket2:  macmotion>>thumb,ADDR,PATH · flying,ADDR · landed,ADDR · restored,ADDR · gone,ADDR
 //
 // The idea of a window's snapshot poured by a plugin was studied in shlok-shinde/hyprglass
@@ -100,6 +101,9 @@ namespace {
     unsigned                              g_serial     = 0;
     CHyprSignalListener                   g_pre, g_stage, g_closed;
     SP<IPC::Socket1::SCommand>            g_command;
+
+    bool                                  g_tracing = false; // tests: one line per frame
+    std::string                           g_trace;
 
     void                                  queueTick();
 
@@ -515,6 +519,32 @@ void main() {
         bool         m_over;
     };
 
+#ifdef MM_TEST
+    // every composited frame of a region, exactly as it goes to the screen: tests/film.py
+    struct {
+        bool                      on = false;
+        int                       x = 0, y = 0, w = 0, h = 0;
+        std::vector<std::vector<uint8_t>> frames;
+        std::vector<double>       times;
+    } g_film;
+    class CFilmElement : public IPassElement {
+      public:
+        std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override {
+            std::vector<uint8_t> px(size_t(g_film.w) * g_film.h * 4);
+            glPixelStorei(GL_PACK_ALIGNMENT, 4);
+            glReadPixels(g_film.x, g_film.y, g_film.w, g_film.h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+            g_film.frames.push_back(std::move(px));
+            g_film.times.push_back(std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count());
+            return {};
+        }
+        bool needsLiveBlur(Render::CRenderContext&) override { return false; }
+        bool needsPrecomputeBlur(Render::CRenderContext&) override { return false; }
+        bool undiscardable(Render::CRenderContext&) override { return true; }
+        const char* passName() override { return "CMacMotionFilm"; }
+        ePassElementType type() override { return EK_CUSTOM; }
+    };
+#endif
+
     // ---- the Dock's thumbnail ------------------------------------------------------------------
     // drawn from the same picture with the same averaging, so tile and landing look the same
     void makeThumb(SFlight& f) {
@@ -661,10 +691,22 @@ void main() {
                 post("landed," + f->address);
             } else if (!f->minimizing && f->p.x <= 0.0015)
                 f->p = {0, 0};
+            if (g_tracing)
+                g_trace += std::format("{:.3f} {} {:.5f} {:.4f}\n", std::chrono::duration<double, std::milli>(NOW.time_since_epoch()).count(), f->address, f->p.x, f->p.v);
         }
     }
 
     void onStage(const Event::SRenderStageEvent& e) {
+#ifdef MM_TEST
+        // an extra late pass element would come before the flights': they are added first
+        const struct SFilm {
+            const Event::SRenderStageEvent& e;
+            ~SFilm() {
+                if (g_film.on && e.stage == RENDER_LAST_MOMENT && e.context)
+                    g_pHyprRenderer->addPassElement(e.context->get(), makeUnique<CFilmElement>());
+            }
+        } film{e};
+#endif
         if (g_stencil.wanted && e.stage == RENDER_PRE_WINDOW && e.context) {
             g_stencil.wanted = false;
             lendStencil(e.context->get());
@@ -773,21 +815,68 @@ void main() {
             queueTick();
             return "ok";
         }
+        if (verb == "trace") { // tests: starts over, returns what there was
+            g_tracing = true;
+            return std::exchange(g_trace, "") + "ok";
+        }
+#ifdef MM_TEST
+        if (verb == "film") { // film X Y W H (px) … film stop FILE: raw RGBA frames, FILE.times
+            std::string a;
+            in >> a;
+            if (a != "stop") {
+                g_film   = {.on = true, .x = atoi(a.c_str())};
+                in >> g_film.y >> g_film.w >> g_film.h;
+                return "ok";
+            }
+            in >> a;
+            FILE *f = fopen(a.c_str(), "wb"), *t = fopen((a + ".times").c_str(), "w");
+            for (size_t i = 0; f && t && i < g_film.frames.size(); i++) {
+                fwrite(g_film.frames[i].data(), 1, g_film.frames[i].size(), f);
+                fprintf(t, "%.3f\n", g_film.times[i]);
+            }
+            if (f) fclose(f);
+            if (t) fclose(t);
+            const auto N = g_film.frames.size();
+            g_film       = {};
+            return std::to_string(N);
+        }
+#endif
         if (verb == "state") {
             std::string out;
             for (const auto& f : g_flights)
                 out += std::format("{} {} p={:.4f} v={:.4f} frames={}{}\n", f->address, f->minimizing ? "minimizing" : "restoring", f->p.x, f->p.v, f->frames, f->landed ? " landed" : "");
             return out.empty() ? "idle" : out;
         }
-        if (verb == "thumbs") { // for a shell that starts while windows are minimised
-            std::string out;
-            for (const auto& [address, path] : g_thumbs)
-                out += address + " " + path + "\n";
-            return out.empty() ? "none" : out;
-        }
         if (verb == "ping")
             return "mac-motion 1";
         return "usage: macmotion minimize|restore|target|release|state|ping";
+    }
+
+    // hyprctl dispatch 'hl.plugin.mac_motion.send("minimize ADDR …")': the shell's way in, over the
+    // channel it has open anyway. Answers come as events: pong · thumb · failed,ADDR,why
+    int luaSend(lua_State* L) {
+        g_pEventLoopManager->doLater([what = std::string{luaL_checkstring(L, 1)}] {
+            if (!g_alive)
+                return;
+            if (what == "hello") {
+                post("pong");
+                for (const auto& [address, path] : g_thumbs) // the shell came up after them
+                    post(std::format("thumb,{},{}", address, path));
+                return;
+            }
+            const auto SAID = command("macmotion " + what);
+            if (SAID != "ok" && (what.starts_with("minimize") || what.starts_with("restore"))) {
+                std::istringstream in{what};
+                std::string        verb, addr;
+                in >> verb >> addr;
+                post(std::format("failed,{},{}", addr, SAID));
+            }
+        });
+        lua_getglobal(L, "hl"); // dispatch wants a dispatcher back: one that does nothing
+        lua_getfield(L, -1, "dsp");
+        lua_getfield(L, -1, "no_op");
+        lua_call(L, 0, 1);
+        return 1;
     }
 
     // hl.plugin.mac_motion.spec("minimize", response, damping): from motion.json, by hypr/mac-motion.lua
@@ -817,6 +906,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     g_command = HyprlandAPI::registerHyprCtlCommand(
         PHANDLE, {.name = "macmotion", .match = IPC::Socket1::COMMAND_MATCH_PREFIX, .handler = [](const IPC::Socket1::SRequest& r) -> IPC::Socket1::SResponse { return command(r.command); }});
     HyprlandAPI::addLuaFunction(PHANDLE, "mac_motion", "spec", luaSpec);
+    HyprlandAPI::addLuaFunction(PHANDLE, "mac_motion", "send", luaSend);
     return {"mac-motion", "Interruptible genie with live windows", "mac-motion", "1.0"};
 }
 
@@ -831,6 +921,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
     if (g_command)
         HyprlandAPI::unregisterHyprCtlCommand(PHANDLE, g_command);
     HyprlandAPI::removeLuaFunction(PHANDLE, "mac_motion", "spec");
+    HyprlandAPI::removeLuaFunction(PHANDLE, "mac_motion", "send");
     if (g_gl.shader) {
         g_pHyprOpenGL->makeEGLCurrent();
         glDeleteBuffers(1, &g_gl.vbo);

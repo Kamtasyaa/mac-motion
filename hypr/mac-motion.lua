@@ -46,6 +46,14 @@ hl.animation({ leaf = "layers",        enabled = true, speed = ds("layers.in", 0
 hl.animation({ leaf = "fadeLayersIn",  enabled = true, speed = ds("layers.in", 0.1),  bezier = "mm-fade" })
 hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = ds("layers.out", 0.18), bezier = "mm-fade" })
 
+-- the plugin (genie with live windows). Not loaded, or built for another Hyprland: the shell does it.
+if hl.plugin.mac_motion then
+    for _, name in ipairs({ "minimize", "restore" }) do
+        local s = spec["genie." .. name]
+        if s then hl.plugin.mac_motion.spec(name, s.response, s.damping) end
+    end
+end
+
 -- who fades: menus, panels, Spotlight, banners and the app grid fade here, blur included. Mission
 -- Control and the minimise effect draw every frame themselves.
 for _, n in ipairs({ "popup", "overlay", "banner", "full" }) do

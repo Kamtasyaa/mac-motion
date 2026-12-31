@@ -518,8 +518,8 @@ PanelWindow {
                     amount: dock.magAmount
                     held: dock.dragIndex >= 0
                     // the minimise / restore effect is drawing this window right now
-                    ghosted: !!Shell.minFx && Shell.minFx.address === uid && !Shell.minTileShown
-                    onActivated: Wm.unminimize(win)
+                    ghosted: Genie.drawn(uid) || !!Shell.minFx && Shell.minFx.address === uid && !Shell.minTileShown
+                    onActivated: if (Genie.restoring(uid)) Wm.minimize(win); else Wm.unminimize(win)
                     onContext: (x, y) => dock.ctx(x, y, [
                         { text: "Open", action: () => Wm.unminimize(win) },
                         { text: "Close", action: () => Wm.closeWindow(win) }])

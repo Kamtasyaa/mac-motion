@@ -135,20 +135,21 @@ Item {
             asynchronous: false
         }
         // minimised window: the window itself, scaled into the tile
-        Image {
+        Image { id: thumbFile; visible: false; source: tile.thumbSource; smooth: true }
+        ShaderEffect {
             id: thumb
-            visible: tile.thumbSource !== "" && status === Image.Ready
-            anchors.fill: parent
-            anchors.margins: parent.width * 0.04
-            source: tile.thumbSource
-            fillMode: Image.PreserveAspectFit
-            smooth: true
-            mipmap: true
+            visible: tile.thumbSource !== "" && thumbFile.status === Image.Ready
+            readonly property real fit: parent.width * 0.92 / Math.max(1, thumbFile.implicitWidth, thumbFile.implicitHeight)
+            anchors.centerIn: parent
+            width: thumbFile.implicitWidth * fit; height: thumbFile.implicitHeight * fit
+            property variant source: thumbFile
+            property size texSize: Qt.size(thumbFile.implicitWidth, thumbFile.implicitHeight)
+            fragmentShader: Qt.resolvedUrl("../shaders/average.frag.qsb")
         }
         Rectangle {                      // hairline around the thumbnail so light windows read on light glass
             visible: thumb.visible
             anchors.centerIn: thumb
-            width: thumb.paintedWidth + 2; height: thumb.paintedHeight + 2
+            width: thumb.width + 2; height: thumb.height + 2
             color: "transparent"
             border.width: 1
             border.color: Qt.rgba(0, 0, 0, Theme.dark ? 0.45 : 0.18)

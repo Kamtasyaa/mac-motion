@@ -8,7 +8,12 @@ mac-motion.so: main.cpp Spring.hpp Funnel.hpp
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $(INCLUDES) main.cpp -o $@.new
 	mv -f $@.new $@
 
+# with the frame recorder the tests use
+mac-motion-test.so: main.cpp Spring.hpp Funnel.hpp
+	$(CXX) $(CXXFLAGS) -DMM_TEST $(LDFLAGS) $(INCLUDES) main.cpp -o $@.new
+	mv -f $@.new $@
+
 clean:
-	rm -f mac-motion.so
+	rm -f mac-motion.so mac-motion-test.so
 
 .PHONY: clean
