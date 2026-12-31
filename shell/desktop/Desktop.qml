@@ -28,6 +28,20 @@ PanelWindow {
     readonly property string wpDir: Settings.dataDir + "/wallpapers/"
     readonly property string wallpaper: Theme.wallpaperUrl
 
+    // the app grid's icons, read in the background soon after login (same size and scale, so the grid finds
+    // them ready): opened for the first time it stood empty for a second and a half
+    Timer { id: calm; interval: 1500; running: true }
+    Loader {
+        active: !calm.running && Shell.mainScreen === desk.modelData
+        visible: false
+        sourceComponent: Item {
+            Repeater {
+                model: Apps.grid
+                Image { required property var modelData; source: Apps.entryIcon(modelData); sourceSize: Qt.size(176, 176); mipmap: true; asynchronous: true }
+            }
+        }
+    }
+
     // crossfade between wallpapers
     property bool flip: false
     Image {
@@ -480,7 +494,13 @@ PanelWindow {
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
                         sourceSize: Qt.size(128, 128)
-                        source: desk.isImage(ic.fileName) ? "file://" + ic.filePath : desk.iconFor(ic.fileName, ic.fileIsDir)
+                        // a picture still being written (screenshot, download) can't be read yet: tries again
+                        // after 0.3, 0.6 … 9.6 s, meanwhile and if it never works a plain file icon
+                        property int tries: 0
+                        property bool broken: false
+                        source: desk.isImage(ic.fileName) && !ic.fileIsDir && !broken ? "file://" + ic.filePath : desk.iconFor(ic.fileName, ic.fileIsDir)
+                        onStatusChanged: if (status === Image.Error && !broken) { broken = true; if (tries < 6) again.restart() }
+                        Timer { id: again; interval: 300 * Math.pow(2, parent.tries); onTriggered: { parent.tries++; parent.broken = false } }
                     }
                     Rectangle {
                         id: labelBox

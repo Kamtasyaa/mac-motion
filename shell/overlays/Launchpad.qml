@@ -35,15 +35,17 @@ PanelWindow {
     readonly property string ql: search.text.trim().toLowerCase()
     readonly property var apps: {
         const cat = categories.find(x => x.n === category)
-        return Apps.all.filter(e => {
+        return Apps.grid.filter(e => {
             if (ql) return Apps.displayName(e).toLowerCase().includes(ql) || e.name.toLowerCase().includes(ql) || (e.genericName || "").toLowerCase().includes(ql)
                         || (e.keywords || []).some(k => k.toLowerCase().includes(ql))
             if (!cat || !cat.c.length) return true
             return (e.categories || []).some(c => cat.c.includes(c))
-        }).sort((a, b) => Apps.displayName(a).localeCompare(Apps.displayName(b)))
+        })
     }
-    readonly property int cols: Math.max(5, Math.min(8, Math.floor((width - 200) / 150)))
-    readonly property int rows: Math.max(3, Math.min(5, Math.floor((height - 300) / 150)))
+    // from the screen, not the window: that has no size before it is first shown, and the whole grid
+    // was built again (icons read again, a second of empty places) right when it opened
+    readonly property int cols: Math.max(5, Math.min(8, Math.floor((modelData.width - 200) / 150)))
+    readonly property int rows: Math.max(3, Math.min(5, Math.floor((modelData.height - 300) / 150)))
     readonly property int perPage: cols * rows
     readonly property int pages: Math.max(1, Math.ceil(apps.length / perPage))
     onAppsChanged: { page = 0; sel = ql ? 0 : -1 }
@@ -61,7 +63,10 @@ PanelWindow {
         running: win.visible && win.warm < win.pages && !tSpring.running && !pageSpring.running
         onTriggered: win.warm++
     }
-    onVisibleChanged: if (!visible) warm = 0; else { search.text = ""; category = "All"; page = 0; pageSpring.jump(0); search.forceActiveFocus() }
+    // before it is first shown the window doesn't know the screen's scale and would read every icon at the
+    // wrong size, then again. Desktop.qml has them read by then.
+    property bool seen: false
+    onVisibleChanged: if (!visible) warm = 0; else { seen = true; search.text = ""; category = "All"; page = 0; pageSpring.jump(0); search.forceActiveFocus() }
     function close() { Shell.launchpadOpen = false }
     function launch(e) { Apps.launch(e); close() }
 
@@ -217,7 +222,7 @@ PanelWindow {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     y: 14
                                     width: 88; height: 88
-                                    source: Apps.entryIcon(cell.modelData)
+                                    source: win.seen ? Apps.entryIcon(cell.modelData) : ""
                                     sourceSize: Qt.size(176, 176)
                                     mipmap: true
                                     asynchronous: true

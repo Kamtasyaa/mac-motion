@@ -148,8 +148,7 @@ PanelWindow {
                     text: "Desktop " + (win.spaces.indexOf(sp.modelData) + 1)
                     font.family: Theme.font; font.pixelSize: 12; font.weight: sp.current ? Font.DemiBold : Font.Normal
                     color: "white"
-                    layer.enabled: true
-                    layer.effect: MultiEffect { shadowEnabled: true; shadowBlur: 0.3; shadowColor: Qt.rgba(0, 0, 0, 0.6) }
+                    style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.45)
                 }
             }
         }

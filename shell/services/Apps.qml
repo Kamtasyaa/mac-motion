@@ -14,6 +14,12 @@ Singleton {
         .filter(e => !e.noDisplay && !e.runInTerminal)
         .sort((a, b) => a.name.localeCompare(b.name))
 
+    // The same for the app grid, by the name shown. `all` changes once for every entry found at login;
+    // the grid (160 icons and names) used to be built again each time, a second of work for nothing.
+    property var grid: []
+    onAllChanged: gather.restart()
+    Timer { id: gather; interval: 250; running: true; onTriggered: root.grid = root.all.slice().sort((a, b) => root.displayName(a).localeCompare(root.displayName(b))) }
+
     // First match wins; override in settings.json ("finder" / "terminal" desktop ids).
     readonly property var finderIds: ["org.gnome.Nautilus", "thunar", "org.kde.dolphin", "nemo", "pcmanfm"]
     readonly property var terminalIds: ["kitty", "com.mitchellh.ghostty", "Alacritty", "org.gnome.Console", "foot", "org.kde.konsole"]
