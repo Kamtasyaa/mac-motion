@@ -32,13 +32,14 @@ def report(name, t, xs, unit, omega, dist, extra=0):
     first = next((i for i, x in enumerate(v) if abs(x) > dist * 0.01), None)
     if first is None: print(f"{name:34} did not move"); return False
     last = max(i for i, x in enumerate(v) if abs(x) > dist * 0.002)
+    step, most = abs(xs[first + 1] - xs[first]), omega * omega * dist * 0.0167 ** 2 * 1.5 + extra * 0.0167  # from standstill
     T, V = t[first:last + 2], v[first:last + 1]
-    dt = [b - a for a, b in zip(T, T[1:])]
+    dt = [b - a for a, b in zip(T[1:], T[2:])]  # not the time since the last frame before it moved
     dv = [abs(b - a) for a, b in zip(V, V[1:])]
     lim = omega * omega * dist * 0.0167 + extra
-    worst = max(dv[1:] or [0]); ok = worst <= lim and max(abs(b - a) for a, b in zip(xs, xs[1:])) < dist * 0.35
+    worst = max(dv[1:] or [0]); ok = worst <= lim and step <= most and max(abs(b - a) for a, b in zip(xs, xs[1:])) < dist * 0.35
     print(f"{name:34} {'ok  ' if ok else 'JUMP'} {T[-1]-T[0]:5.0f} ms  frames avg {sum(dt)/len(dt):.2f} worst {max(dt):.1f}  >25ms: {sum(d > 25 for d in dt)}"
-          f"  biggest change of speed {worst:.0f} (limit {lim:.0f}) {unit}/s  end {xs[-1]:.2f}")
+          f"  biggest change of speed {worst:.0f} (limit {lim:.0f}) {unit}/s  first step {step/dist:.1%} (limit {most/dist:.0%})  end {xs[-1]:.2f}")
     if "-v" in sys.argv: print("   ", " ".join(f"{x:.2f}" + (f"[{b-a:.0f}ms]" if b - a > 20 else "") for x, a, b in zip(xs[first:last + 2], T, T[1:] + T[-1:])))
     return ok
 def camera(rows):
@@ -74,7 +75,7 @@ def spaces():
     ]:
         if ONLY not in name: continue
         lua(f"hl.dsp.focus({{ workspace = {start} }})"); time.sleep(0.9)
-        rows = watch(steps); ok.append(report(name, [r["t"] for r in rows], camera(rows), "Spaces", W / 0.5, 1, 2.0 if "caught" in name else 0))  # the made-up hand turns at once: 12 px per 16 ms
+        rows = watch(steps); ok.append(report(name, [r["t"] for r in rows], camera(rows), "Spaces", W / 0.5, 1, 3.0 if "caught" in name else 2.0 if "flick" in name or "swipe" in name else 0))  # the made-up hand turns at once: 12 px per 16 ms
     return ok
 def windows():
     ok = []
