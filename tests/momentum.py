@@ -92,7 +92,7 @@ def windows():
         ("leaving fullscreen, on at 100 ms", [(100, fs), (200, fs)], 636),
     ]:
         if ONLY not in name: continue
-        big = lambda: json.loads(ctl("activewindow", "-j"))["fullscreen"] != 0
+        big = lambda: next(c for c in json.loads(ctl("clients", "-j")) if c["address"] == a)["fullscreen"] != 0
         if big(): ctl(*fs); time.sleep(0.8)
         ctl(*mv(100, 100)); time.sleep(0.8)
         if "leaving" in name: ctl(*fs); time.sleep(0.9)
