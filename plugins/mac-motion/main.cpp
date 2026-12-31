@@ -529,22 +529,23 @@ void main() {
         std::vector<std::vector<uint8_t>> frames;
         std::vector<double>       times;
     } g_film;
-    class CFilmElement : public IPassElement {
-      public:
-        std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override {
-            std::vector<uint8_t> px(size_t(g_film.w) * g_film.h * 4);
-            glPixelStorei(GL_PACK_ALIGNMENT, 4);
-            glReadPixels(g_film.x, g_film.y, g_film.w, g_film.h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
-            g_film.frames.push_back(std::move(px));
-            g_film.times.push_back(std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count());
-            return {};
-        }
-        bool needsLiveBlur(Render::CRenderContext&) override { return false; }
-        bool needsPrecomputeBlur(Render::CRenderContext&) override { return false; }
-        bool undiscardable(Render::CRenderContext&) override { return true; }
-        const char* passName() override { return "CMacMotionFilm"; }
-        ePassElementType type() override { return EK_CUSTOM; }
-    };
+    // read from the buffer the screen is given: Hyprland's own working picture is only right where
+    // something changed
+    void filmFrame(const PHLMONITOR& m) {
+        const auto BUF = m->m_output->state->state().buffer;
+        const auto RB  = BUF ? g_pHyprRenderer->getOrCreateRenderbuffer(BUF, m->m_output->state->state().drmFormat) : nullptr;
+        if (!RB || !RB->good() || !RB->getFB())
+            return;
+        GLint before = 0;
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &before);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, dc<Render::GL::CGLFramebuffer*>(RB->getFB().get())->getFBID());
+        std::vector<uint8_t> px(size_t(g_film.w) * g_film.h * 4);
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        glReadPixels(g_film.x, g_film.y, g_film.w, g_film.h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, before);
+        g_film.frames.push_back(std::move(px));
+        g_film.times.push_back(std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count());
+    }
 #endif
 
     // ---- the Dock's thumbnail ------------------------------------------------------------------
@@ -721,14 +722,8 @@ void main() {
 
     void onStage(const Event::SRenderStageEvent& e) {
 #ifdef MM_TEST
-        // an extra late pass element would come before the flights': they are added first
-        const struct SFilm {
-            const Event::SRenderStageEvent& e;
-            ~SFilm() {
-                if (g_film.on && e.stage == RENDER_LAST_MOMENT && e.context)
-                    g_pHyprRenderer->addPassElement(e.context->get(), makeUnique<CFilmElement>());
-            }
-        } film{e};
+        if (g_film.on && e.stage == RENDER_POST && e.monitor)
+            filmFrame(e.monitor);
 #endif
         if (g_stencil.wanted && e.stage == RENDER_PRE_WINDOW && e.context) {
             g_stencil.wanted = false;

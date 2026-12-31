@@ -175,6 +175,9 @@ Singleton {
         // remember its Space and screen: restoring puts it back there, like macOS
         if (c.workspace && !String(c.workspace.name).startsWith("special:"))
             minFrom[c.address] = { workspace: c.workspace.name, monitor: c.monitor }
+        // on a Space you aren't looking at: there is nothing to see leave
+        const mon = Hyprland.monitors.values.find(m => m.id === c.monitor)
+        if (c.workspace && !isMinimized(c) && mon && mon.activeWorkspace && mon.activeWorkspace.name !== c.workspace.name) { moveNow(c, false); return }
         if (Genie.start(c, false, "")) return
         const go = () => moveNow(c, false)
         if (!Shell.animateMinimize(c, false, go)) go()
