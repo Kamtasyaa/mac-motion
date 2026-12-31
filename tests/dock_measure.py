@@ -6,14 +6,14 @@ OUT = f"{ROOT}/build/probe.csv"
 run = lambda *a: subprocess.run([f"{ROOT}/tests/nested/run.sh", "sh", *a], capture_output=True, text=True)
 ipc = lambda *a: subprocess.run([f"{ROOT}/tests/nested/ipc.sh", *a], capture_output=True, text=True)
 def cursor(x, y): run("hyprctl", "dispatch", f"hl.dsp.cursor.move({{ x = {x}, y = {y} }})")
-def record(fn):
-    r = ipc("probe", "start", OUT)
+def raw(fn, what="dock"):
+    r = ipc("probe", "start", what, OUT)
     if r.returncode: sys.exit("probe: " + r.stdout + r.stderr)
     fn(); ipc("probe", "stop"); time.sleep(.1)
+    return [l.split(",") for l in open(OUT).read().split("\n") if l]
+def record(fn):
     rows = []
-    for l in open(OUT).read().split("\n"):
-        if not l: continue
-        c = l.split(",")
+    for c in raw(fn):
         rows.append((int(c[0]), [float(x) for x in c[1:5]], [tuple(map(float, t.split(":"))) for t in c[5:]]))
     return rows
 def frames(name, rows):

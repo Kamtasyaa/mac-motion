@@ -33,5 +33,14 @@ start)
     inside hyprctl output create headless TEST
     inside hyprctl eval 'hl.monitor({ output = "WAYLAND-1", disabled = true })' ;;
 sh) shift; inside "$@" ;;
-stop) [ -f "$RT/pid" ] && kill "$(cat "$RT/pid")" 2>/dev/null || true; sleep 1; rm -rf "$RT" ;;
+stop)
+    [ -f "$RT/pid" ] && kill "$(cat "$RT/pid")" 2>/dev/null || true
+    sleep 0.5
+    # everything the test session started, recognised by its runtime dir; never anything else
+    for p in /proc/[0-9]*; do
+        tr '\0' '\n' <"$p/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$RT" && kill "${p#/proc/}" 2>/dev/null || true
+    done 2>/dev/null
+    sleep 0.5
+    for m in gvfs doc; do mountpoint -q "$RT/$m" 2>/dev/null && fusermount3 -uz "$RT/$m" || true; done
+    rm -rf "$RT" ;;
 esac
