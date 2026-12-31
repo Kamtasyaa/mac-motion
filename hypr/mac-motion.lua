@@ -1,5 +1,5 @@
 -- mac-motion, the compositor's half: springs, fades and layer rules, all from motion.json.
--- Loaded at the end of ~/.config/orchard/host.lua's extra(), so it wins over what came before.
+-- Loaded at the very end of orchard.lua, after host.lua's extra(), so it wins over what came before.
 local HOME = os.getenv("HOME")
 local SELF = debug.getinfo(1, "S").source:sub(2)
 local ROOT = SELF:match("(.*)/hypr/[^/]*$")
@@ -60,7 +60,43 @@ do
     for _, n in ipairs({ 3, 4 }) do hl.gesture({ fingers = n, direction = "horizontal", action = "workspace" }) end
 end
 
--- the plugin (genie with live windows). Not loaded, or built for another Hyprland: the shell does it.
+-- THE PLUGIN (genie with live windows, speed kept when turned around). Without it everything still
+-- works: the shell draws the genie from a picture, Hyprland does the rest. It is not asked for
+--   · when it was built for another Hyprland (built-for): no error message, run install.sh again
+--   · in the session it was installed from (skip-session): it starts with the next login
+--   · after a session it brought down (off): `mac-motion.sh ac` allows it again
+-- Loads are declarative: every config load has to come to the same answer.
+do
+    local STATE = (os.getenv("XDG_STATE_HOME") or (HOME .. "/.local/state")) .. "/mac-motion/"
+    local DIR   = ROOT .. "/plugins/mac-motion/"
+    local function line(path) local f = io.open(path); if not f then return nil end local l = f:read("l"); f:close(); return l or "" end
+    local function write(path, text) local f = io.open(path, "w"); if f then f:write(text, "\n"); f:close() end end
+    local me = (line("/proc/self/stat") or ""):match("^%d+") or "0"
+    local want = line(DIR .. "mac-motion.so") ~= nil and line(DIR .. "built-for") == hl.version()
+        and line(STATE .. "skip-session") ~= os.getenv("HYPRLAND_INSTANCE_SIGNATURE") and not line(STATE .. "off")
+
+    -- running: "PID new|old", there while a session has the plugin, gone after a clean end
+    local pid, age = (line(STATE .. "running") or ""):match("^(%d+) (%a+)")
+    if want and pid and pid ~= me then
+        local cache = (os.getenv("XDG_CACHE_HOME") or (HOME .. "/.cache")) .. "/hyprland/hyprlandCrashReport" .. pid .. ".txt"
+        local f = io.open(cache); local report = f and f:read("a"); if f then f:close() end
+        -- blamed when the crash report names it, or when that session didn't live for 20 seconds
+        if report and (report:find("mac%-motion%.so") or age == "new") then
+            write(STATE .. "off", "session " .. pid .. " crashed")
+            os.remove(STATE .. "running")
+            want = false
+            hl.on("hyprland.start", function()
+                hl.notification.create({ text = "mac-motion: the plugin is off after a crash. Animations go on without it; bash ~/.local/opt/mac-motion/mac-motion.sh ac", duration = 12000, icon = "warning" })
+            end)
+        else pid = nil end
+    end
+    if want then
+        if pid ~= me then write(STATE .. "running", me .. " new"); age = "new" end
+        if age == "new" then hl.timer(function() write(STATE .. "running", me .. " old") end, { timeout = 20000, type = "oneshot" }) end
+        hl.on("hyprland.shutdown", function() os.remove(STATE .. "running") end)
+        pcall(hl.plugin.load, DIR .. "mac-motion.so")
+    end
+end
 if hl.plugin.mac_motion then
     for _, name in ipairs({ "minimize", "restore" }) do
         local s = spec["genie." .. name]

@@ -35,7 +35,13 @@ PanelWindow {
     WlrLayershell.namespace: "orchard-dock"
     // the glass goes exactly on the Dock's shape (not its shadow): Hyprland's blur and hyprglass's
     // refraction both read this region
-    BackgroundEffect.blurRegion: Region { item: glass; radius: glass.radius }
+    // by numbers, not `item: glass`: that isn't told when the shelf it sits in moves, and an empty pane
+    // of glass stayed behind when the Dock hid
+    BackgroundEffect.blurRegion: Region {
+        x: Math.round(shelf.x); y: Math.round(shelf.y)
+        width: Math.round(shelf.width); height: Math.max(0, Math.min(Math.round(shelf.height), dock.height - y))
+        radius: glass.radius
+    }
     OverGame { id: overGame; screen: dock.modelData }
     WlrLayershell.layer: overGame.level
 

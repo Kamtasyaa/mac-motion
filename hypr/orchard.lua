@@ -653,3 +653,11 @@ if type(host.extra) == "function" then
     local ok, err = pcall(host.extra, { BIN = BIN, REPO = REPO, sh = sh })
     if not ok then hl.notification.create({ text = "orchard: host.extra: " .. tostring(err), duration = 8000, icon = "error" }) end
 end
+
+------------------------------------------------------------------
+-- MOTION  (springs from motion.json, trackpad, the mac-motion plugin)
+------------------------------------------------------------------
+do
+    local ok, err = pcall(dofile, REPO .. "/hypr/mac-motion.lua")
+    if not ok then hl.notification.create({ text = "orchard: mac-motion.lua: " .. tostring(err), duration = 8000, icon = "error" }) end
+end
