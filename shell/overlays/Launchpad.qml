@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import qs.config
@@ -54,7 +53,15 @@ PanelWindow {
     readonly property real t: tSpring.value
     Spring { id: tSpring; target: win.visible ? 1 : 0; spec: Motion.spec("launchpad.open") }
     readonly property real zoom: Motion.spec("launchpad.open").from || 1.06
-    onVisibleChanged: if (visible) { search.text = ""; category = "All"; page = 0; pageSpring.jump(0); search.forceActiveFocus() }
+    // every icon goes to the graphics card again when the window comes up: all pages at once held up the
+    // first frame, so the pages nobody sees yet wait for the zoom to finish
+    property int warm: 0
+    Timer {
+        interval: 50; repeat: true
+        running: win.visible && win.warm < win.pages && !tSpring.running && !pageSpring.running
+        onTriggered: win.warm++
+    }
+    onVisibleChanged: if (!visible) warm = 0; else { search.text = ""; category = "All"; page = 0; pageSpring.jump(0); search.forceActiveFocus() }
     function close() { Shell.launchpadOpen = false }
     function launch(e) { Apps.launch(e); close() }
 
@@ -184,6 +191,9 @@ PanelWindow {
                         id: pg
                         required property int index
                         columns: win.cols
+                        // pages in sight are always drawn; the others join one by one once the grid stands
+                        readonly property real away: Math.abs(index + pageSpring.value / Math.max(1, win.width))
+                        visible: away < 0.9999 || index < win.warm
                         width: pagesView.width; height: pagesView.height
                         Repeater {
                             model: win.apps.slice(pg.index * win.perPage, (pg.index + 1) * win.perPage)
@@ -220,8 +230,9 @@ PanelWindow {
                                     text: Apps.displayName(cell.modelData)
                                     font.family: Theme.font; font.pixelSize: 13
                                     color: "white"
-                                    layer.enabled: true
-                                    layer.effect: MultiEffect { shadowEnabled: true; shadowBlur: 0.3; shadowColor: Qt.rgba(0, 0, 0, 0.55); shadowVerticalOffset: 1 }
+                                    // a blurred shadow meant an off-screen picture for each of 160 names,
+                                    // and 90 ms of waiting whenever the grid opened
+                                    style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.4)
                                 }
                                 MouseArea {
                                     id: cm
