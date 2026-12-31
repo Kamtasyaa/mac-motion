@@ -200,6 +200,7 @@ namespace Momentum {
             return;
         }
 
+        const bool STARTS = !s.moving;
         if (s.shown != A) {
             if (!A->m_renderOffset->isBeingAnimated()) { // no slide wanted
                 s = {.slots = {{A, 0}}, .shown = A, .at = NOW, .gesture = s.gesture};
@@ -231,7 +232,9 @@ namespace Momentum {
             s.moving = false;
             return;
         }
-        const auto NEXT = Motion::step({s.c, s.v}, TO, *SPEC, std::min(DT, 0.05));
+        // nothing was drawn while the screen stood still: that time is not part of the slide
+        const double FRAME = 1.0 / std::max(m->m_refreshRate, 30.F);
+        const auto   NEXT  = Motion::step({s.c, s.v}, TO, *SPEC, std::min(DT, STARTS ? FRAME : 0.05));
         s.c             = NEXT.x;
         s.v             = NEXT.v;
         const bool DONE = std::abs(s.c - TO) * X < 0.25 && std::abs(s.v) * X < 5;
