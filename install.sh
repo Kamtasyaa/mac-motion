@@ -34,13 +34,20 @@ kur)
         install -m755 "$P/mac-motion.so" "$OPT.new/plugins/mac-motion/mac-motion.so"
         echo "$ver" >"$OPT.new/plugins/mac-motion/built-for"
     fi
-    # the session this runs in keeps what it has: the plugin starts with the next login
-    [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || echo "$HYPRLAND_INSTANCE_SIGNATURE" >"$STATE/skip-session"
+    # the session this runs in keeps what it has. Without the plugin: it starts with the next login.
+    # With it: the loaded one stays (leaving it out of the config would unload it under the windows)
+    if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+        if hyprctl plugin list 2>/dev/null | grep -q '^Plugin mac-motion '; then rm -f "$STATE/skip-session"
+        else echo "$HYPRLAND_INSTANCE_SIGNATURE" >"$STATE/skip-session"; fi
+    fi
     rm -f "$STATE/off"
 
     # a library in use must never be written to: whole folders change places
-    rm -rf "$OPT.old"; [ ! -e "$OPT" ] || mv "$OPT" "$OPT.old"
-    mv "$OPT.new" "$OPT"; rm -rf "$OPT.old"
+    # (in one step where mv can: the open session watches these files)
+    rm -rf "$OPT.old"
+    if [ -e "$OPT" ] && mv --exchange -T "$OPT.new" "$OPT" 2>/dev/null; then mv "$OPT.new" "$OPT.old"
+    else [ ! -e "$OPT" ] || mv "$OPT" "$OPT.old"; mv "$OPT.new" "$OPT"; fi
+    rm -rf "$OPT.old"
 
     grep -q "$OPT/" "$RICE" || cp -p "$RICE" "$BACK/orchard.rice"
     sed "s|=$OLD/|=$OPT/|" "$RICE" >"$RICE.mm-new"; swap_in "$RICE"

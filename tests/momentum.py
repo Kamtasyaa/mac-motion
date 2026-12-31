@@ -99,7 +99,7 @@ def windows():
         rows = [r for r in watch(steps) if a in r]
         for i, part in enumerate(("x", "y", "width", "height")):
             xs = [r[a][i] for r in rows]
-            if max(xs) - min(xs) > 5: ok.append(report(f"{name}: {part}", [r["t"] for r in rows], xs, "px", W / 0.4, max(dist, max(xs) - min(xs))))
+            if max(xs) - min(xs) > 5: ok.append(report(f"{name}: {part}", [r["t"] for r in rows], xs, "px", W / 0.4, 1536 - 640 if part == "width" and "fullscreen" in name else max(dist, max(xs) - min(xs))))
     return ok
 if __name__ == "__main__":
     what = [a for a in sys.argv[1:] if a[0] != "-"] or ["spaces", "windows"]
