@@ -4,6 +4,7 @@ import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import qs.config
+import qs.motion
 import qs.services
 import qs.widgets
 
@@ -30,7 +31,10 @@ PanelWindow {
     })
     readonly property var cur: spec[Shell.dialog] || null
     property int left: 60
-    onVisibleChanged: if (visible) { left = 60; keys.forceActiveFocus() }
+    onVisibleChanged: if (visible) { left = 60; keys.forceActiveFocus(); openSpring.from(0) }
+    readonly property real grow: Motion.spec("dialog.open").from || 1
+    readonly property real pop: grow + (1 - grow) * openSpring.value
+    Spring { id: openSpring; target: 1; spec: Motion.spec("dialog.open"); epsilon: 0.002 }
     Timer {
         running: win.visible && win.cur !== null && !!win.cur.auto
         interval: 1000; repeat: true
@@ -52,6 +56,7 @@ PanelWindow {
     // ---- alert ----------------------------------------------------------------------------
     Popover {
         visible: win.cur !== null
+        scale: win.pop
         anchors.centerIn: parent
         width: 280
         height: alertCol.implicitHeight + 36
@@ -119,6 +124,7 @@ PanelWindow {
     // ---- Force Quit Applications ------------------------------------------------------------
     Popover {
         visible: Shell.forceQuitOpen
+        scale: win.pop
         anchors.centerIn: parent
         width: 380; height: 420
         radius: Theme.windowRadius

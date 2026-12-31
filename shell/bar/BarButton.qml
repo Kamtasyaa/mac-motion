@@ -1,5 +1,6 @@
 import QtQuick
 import qs.config
+import qs.motion
 import qs.services
 
 // One menu-bar title or status item: pill highlight while its menu is open; opens on press
@@ -31,8 +32,8 @@ Item {
         height: Theme.barHeight - 3
         radius: height / 2
         color: Theme.barHighlight
-        opacity: root.open || mouse.pressed ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 90 } }
+        opacity: fade.value
+        Spring { id: fade; target: root.open || mouse.pressed ? 1 : 0; spec: Motion.spec("fade.quick"); epsilon: 0.005 }
     }
     Item {
         id: holder

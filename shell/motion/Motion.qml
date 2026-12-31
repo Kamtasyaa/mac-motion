@@ -15,6 +15,8 @@ Singleton {
         for (const k of path.split(".")) v = v ? v[k] : undefined
         return v || fallback
     }
+    // the few things that are not springs: a time in ms
+    function ms(path) { return 1000 * (spec(path).duration || 0.3) }
     FileView {
         path: Quickshell.shellDir + "/../motion.json"
         blockLoading: true

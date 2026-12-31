@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.config
+import qs.motion
 import qs.services
 import qs.widgets
 
@@ -13,7 +14,7 @@ PanelWindow {
     required property ShellScreen modelData
     screen: modelData
     property bool shown: false
-    visible: shown && Shell.mainScreen === modelData
+    visible: (shown || xSpring.running) && Shell.mainScreen === modelData
     anchors { bottom: true; right: true }
     exclusionMode: ExclusionMode.Ignore
     implicitWidth: 260
@@ -29,17 +30,18 @@ PanelWindow {
             if (!Settings.s.screenshotThumbnail) return
             img.source = ""
             img.source = "file://" + Shell.shot
-            card.x = 260
+            if (!win.shown && !xSpring.running) xSpring.value = 270
             win.shown = true
-            slideIn.restart()
+            xSpring.go()
             hide.restart()
         }
     }
     Timer { id: hide; interval: 5000; onTriggered: win.shown = false }
-    NumberAnimation { id: slideIn; target: card; property: "x"; to: 260 - card.width - 16; duration: 280; easing.type: Easing.OutCubic }
+    Spring { id: xSpring; initial: 270; target: win.shown ? 260 - card.width - 16 : 270; spec: Motion.spec("thumb.slide"); epsilon: 0.3 }
 
     Rectangle {
         id: card
+        x: xSpring.value
         y: 200 - height - 16
         width: 200
         height: img.status === Image.Ready ? Math.min(160, width * img.implicitHeight / Math.max(1, img.implicitWidth)) : 120
@@ -56,12 +58,23 @@ PanelWindow {
             sourceSize: Qt.size(400, 400)
             asynchronous: true
         }
-        MouseArea {
-            anchors.fill: parent
-            drag.target: card
-            drag.axis: Drag.XAxis
-            onReleased: if (card.x > 120) win.shown = false; else slideIn.restart()
-            onClicked: {
+        // stuck to the pointer; thrown to the right (or past half-way) it leaves with that speed
+        DragHandler {
+            id: swipe
+            target: null
+            yAxis.enabled: false
+            property real x0: 0
+            onActiveChanged: {
+                if (active) { x0 = xSpring.value; hide.stop(); return }
+                const v = centroid.velocity.x
+                if (xSpring.value + v * 0.15 > 120) win.shown = false
+                else hide.restart()
+                xSpring.from(xSpring.value, v)
+            }
+            onActiveTranslationChanged: if (active) { xSpring.stop(); xSpring.velocity = 0; xSpring.value = Math.max(20, x0 + activeTranslation.x) }
+        }
+        TapHandler {
+            onTapped: {
                 win.shown = false
                 Quickshell.execDetached(["sh", "-c", "command -v satty >/dev/null && exec satty -f \"$1\" --output-filename \"$1\" || exec xdg-open \"$1\"", "sh", Shell.shot])
             }

@@ -13,6 +13,7 @@ FrameAnimation {
     property bool animate: true                   // false: follow the target without moving
     property var initial: undefined               // where to start from when created (default: at the target)
     property bool ready: false
+    property bool fresh: false                    // no frame shown yet since it started
     signal settled()
 
     running: false
@@ -23,7 +24,7 @@ FrameAnimation {
     function go() {
         if (!animate) { jump(target); return }
         if (value === target && velocity === 0) return
-        if (!running) start()
+        if (!running) { fresh = true; start() }
     }
     // be there now, standing still
     function jump(v) {
@@ -55,5 +56,10 @@ FrameAnimation {
         value = s[0]
     }
     // a stall (> 50 ms) must not swallow the whole motion
-    onTriggered: advance(Math.min(frameTime, 0.05))
+    // ... and whatever was loaded before the first frame is not part of the motion either
+    onTriggered: {
+        const dt = Math.min(frameTime, fresh ? 1 / 60 : 0.05)
+        fresh = false
+        advance(dt)
+    }
 }

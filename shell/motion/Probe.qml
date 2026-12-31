@@ -3,17 +3,22 @@ import Quickshell
 import Quickshell.Io
 import qs.services
 
-// Measuring only, loaded when MAC_MOTION_PROBE is set: writes one CSV line per presented Dock frame.
-//   ipc call probe start <file> · ipc call probe stop
+// Measuring only, loaded when MAC_MOTION_PROBE is set: writes one CSV line per presented frame of a window.
+//   ipc call probe start <dock|fx|mission|launchpad|banners> <file> · ipc call probe stop
 Scope {
     id: root
     property var rows: []
     property bool on: false
+    property var win: null
     readonly property var dock: Shell.docks[Quickshell.screens[0].name] ?? null
     FileView { id: out; blockWrites: true; atomicWrites: false }
     IpcHandler {
         target: "probe"
-        function start(file: string): void { out.path = file; root.rows = []; root.on = true }
+        function start(what: string, file: string): void { out.path = file; root.rows = []; root.win = Shell.probed[what]; root.on = true }
+        function mission(on: bool): void { if (Shell.missionOpen !== on) Shell.toggleMission() }
+        function launchpad(on: bool): void { if (Shell.launchpadOpen !== on) Shell.toggleLaunchpad() }
+        function popup(id: string, x: real): void { Shell.openPopup(id, Quickshell.screens[0], x, x + 30, null) }
+        function closePopup(): void { Shell.closePopup() }
         function stop(): void { root.on = false; out.setText(root.rows.join("\n") + "\n") }
         function revealed(on: bool): void { root.dock.revealed = on }
         // a drag as the tile would report it: press on tile i, move by (dx, dy) in steps, let go
@@ -33,9 +38,9 @@ Scope {
     }
     Timer { id: mover; interval: 16; property var fn: null; onTriggered: fn() }
     Connections {
-        target: root.on && root.dock ? root.dock.probeWindow() : null
+        target: root.on && root.win ? root.win.contentItem.Window.window : null
         function onFrameSwapped() {
-            const s = root.dock.probeState()
+            const s = root.win.probeState().map(v => typeof v === "number" ? v.toFixed(3) : v)
             root.rows.push([Date.now()].concat(s).join(","))
         }
     }

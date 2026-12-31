@@ -81,6 +81,7 @@ Singleton {
     // Dock icon being dragged, drawn by MinimizeFx above everything:
     // { screen, icon, size, x, y (icon centre, screen coords), mode: drag|settle|poof|fade, out }
     property var dockDrag: null
+    property var probed: ({})            // windows motion/Probe.qml can measure
     signal dockGhostLanded()             // the dropped icon has come to rest in its gap
 
     // ---- full-screen overlays ----------------------------------------------------------------

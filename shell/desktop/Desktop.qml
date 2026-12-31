@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.config
+import qs.motion
 import qs.services
 import qs.widgets
 
@@ -36,7 +37,7 @@ PanelWindow {
         sourceSize: Qt.size(desk.width * 2, desk.height * 2)
         asynchronous: true
         opacity: desk.flip ? 0 : 1
-        Behavior on opacity { NumberAnimation { duration: 700; easing.type: Easing.InOutQuad } }
+        Behavior on opacity { NumberAnimation { duration: Motion.ms("desktop.wallpaper"); easing.type: Easing.InOutQuad } }
     }
     Image {
         id: imgB
@@ -45,7 +46,7 @@ PanelWindow {
         sourceSize: Qt.size(desk.width * 2, desk.height * 2)
         asynchronous: true
         opacity: desk.flip ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 700; easing.type: Easing.InOutQuad } }
+        Behavior on opacity { NumberAnimation { duration: Motion.ms("desktop.wallpaper"); easing.type: Easing.InOutQuad } }
     }
     onWallpaperChanged: {
         const target = flip ? imgA : imgB
@@ -201,7 +202,22 @@ PanelWindow {
     property real dragDy: 0
     property bool animOn: false          // x/y Behaviors: only for drops / spring-backs, never while following the pointer
     property bool dropOk: true
-    Timer { id: animOff; interval: 420; onTriggered: desk.animOn = false }
+    // the hand's speed while dragging, px/s
+    property real dragVx: 0
+    property real dragVy: 0
+    property real dragT: 0
+    function dragTo(dx, dy) {
+        const now = Date.now(), dt = (now - dragT) / 1000
+        if (dt > 0.1) { dragVx = 0; dragVy = 0 }
+        else if (dt > 0) {
+            const k = 1 - Math.exp(-dt / 0.04)
+            dragVx += ((dx - dragDx) / dt - dragVx) * k
+            dragVy += ((dy - dragDy) / dt - dragVy) * k
+        }
+        if (dt > 0) dragT = now
+        dragDx = dx; dragDy = dy
+    }
+    Timer { id: animOff; interval: 2500; onTriggered: desk.animOn = false }
 
     function drop() {
         const moved = {}, targets = {}, others = {}
@@ -289,7 +305,7 @@ PanelWindow {
     }
     Timer {
         id: trashTimer
-        interval: 320
+        interval: Motion.ms("desktop.bin")
         onTriggered: {
             Quickshell.execDetached(["gio", "trash"].concat(desk.pendingTrash))
             Shell.sound("trash")
@@ -395,11 +411,13 @@ PanelWindow {
                 readonly property bool sel: desk.selection[filePath] === true
                 readonly property var slot: desk.layout[fileName] || [Math.floor(index / desk.rows), index % desk.rows]
                 readonly property bool lifted: desk.dragging && sel
-                x: desk.slotX(slot[0]) + (lifted ? desk.dragDx : 0)
-                y: desk.slotY(slot[1]) + (lifted ? desk.dragDy : 0)
+                x: xs.value
+                y: ys.value
+                Spring { id: xs; target: desk.slotX(ic.slot[0]) + (ic.lifted ? desk.dragDx : 0); animate: desk.animOn && !ic.lifted; spec: Motion.spec(desk.dropOk ? "desktop.drop" : "desktop.back"); epsilon: 0.2 }
+                Spring { id: ys; target: desk.slotY(ic.slot[1]) + (ic.lifted ? desk.dragDy : 0); animate: desk.animOn && !ic.lifted; spec: Motion.spec(desk.dropOk ? "desktop.drop" : "desktop.back"); epsilon: 0.2 }
+                // let go: carries on with the hand's speed
+                onLiftedChanged: if (!lifted && desk.animOn && Date.now() - desk.dragT < 80) { xs.velocity = desk.dragVx; ys.velocity = desk.dragVy }
                 z: lifted || flying ? 10 : 0
-                Behavior on x { enabled: desk.animOn; NumberAnimation { duration: desk.dropOk ? 220 : 340; easing.type: desk.dropOk ? Easing.OutCubic : Easing.OutBack; easing.overshoot: 1.1 } }
-                Behavior on y { enabled: desk.animOn; NumberAnimation { duration: desk.dropOk ? 220 : 340; easing.type: desk.dropOk ? Easing.OutCubic : Easing.OutBack; easing.overshoot: 1.1 } }
 
                 // band hit test: the icon tile + the label, like Finder (not the whole cell)
                 function hits(x0, y0, x1, y1) {
@@ -425,11 +443,11 @@ PanelWindow {
                 }
                 ParallelAnimation {
                     id: binAnim
-                    NumberAnimation { id: flyX; target: shift; property: "x"; duration: 320; easing.type: Easing.InCubic }
-                    NumberAnimation { id: flyY; target: shift; property: "y"; duration: 320; easing.type: Easing.InQuad }
-                    NumberAnimation { target: shrink; property: "xScale"; to: 0.12; duration: 320; easing.type: Easing.InQuad }
-                    NumberAnimation { target: shrink; property: "yScale"; to: 0.12; duration: 320; easing.type: Easing.InQuad }
-                    NumberAnimation { target: body; property: "opacity"; to: 0; duration: 320; easing.type: Easing.InQuart }
+                    NumberAnimation { id: flyX; target: shift; property: "x"; duration: Motion.ms("desktop.bin"); easing.type: Easing.InCubic }
+                    NumberAnimation { id: flyY; target: shift; property: "y"; duration: Motion.ms("desktop.bin"); easing.type: Easing.InQuad }
+                    NumberAnimation { target: shrink; property: "xScale"; to: 0.12; duration: Motion.ms("desktop.bin"); easing.type: Easing.InQuad }
+                    NumberAnimation { target: shrink; property: "yScale"; to: 0.12; duration: Motion.ms("desktop.bin"); easing.type: Easing.InQuad }
+                    NumberAnimation { target: body; property: "opacity"; to: 0; duration: Motion.ms("desktop.bin"); easing.type: Easing.InQuart }
                 }
 
                 Item {
@@ -517,8 +535,7 @@ PanelWindow {
                         const dx = p.x - px, dy = p.y - py
                         if (!desk.dragging && Math.abs(dx) + Math.abs(dy) < 5) return
                         if (!desk.dragging) { animOff.stop(); desk.animOn = false; desk.dragging = true }
-                        desk.dragDx = dx
-                        desk.dragDy = dy
+                        desk.dragTo(dx, dy)
                     }
                     onReleased: ev => {
                         if (ev.button !== Qt.LeftButton) return

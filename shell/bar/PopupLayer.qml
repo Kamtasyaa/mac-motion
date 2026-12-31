@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.config
+import qs.motion
 import qs.services
 import qs.widgets
 
@@ -84,10 +85,17 @@ PanelWindow {
                                 : Math.min(Shell.popupY, layer.height - (item ? item.height : 0) - 6))
             : Theme.barHeight + (layer.kind === "menu" ? 3 : 6)
 
-        // open animation: macOS menus appear instantly; panels fade + drop slightly
-        opacity: 0
-        onLoaded: { opacity = 0; appear.restart() }
-        NumberAnimation { id: appear; target: loader; property: "opacity"; from: layer.kind === "menu" ? 0.6 : 0; to: 1; duration: layer.kind === "menu" ? 60 : 140; easing.type: Easing.OutCubic }
+        // Menus just appear; panels grow out of the menu bar, Notification Center slides in from the
+        // right. Fading is Hyprland's part (layers in motion.json): it takes the blur along, a
+        // fade in here would only fade the picture and cut the glass off half-way.
+        readonly property bool isMenu: layer.kind === "menu"
+        readonly property bool isNc: layer.kind === "nc"
+        readonly property real grow: Motion.spec("panel.open").from || 1
+        transformOrigin: Item.TopRight
+        scale: isMenu || isNc ? 1 : grow + (1 - grow) * appear.value
+        transform: Translate { x: loader.isNc ? (1 - appear.value) * (Motion.spec("notificationCenter.open").slide || 60) : 0 }
+        onLoaded: { if (isMenu) appear.jump(1); else appear.from(0) }
+        Spring { id: appear; target: 1; spec: Motion.spec(loader.isNc ? "notificationCenter.open" : "panel.open"); epsilon: 0.002 }
     }
 
     Component {

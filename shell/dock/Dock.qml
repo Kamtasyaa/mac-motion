@@ -26,7 +26,7 @@ PanelWindow {
     readonly property bool autohide: Settings.s.dockAutohide
     property bool revealed: !autohide || hoverArea.containsMouse || dragIndex >= 0 || Shell.popup === "ctx" && Shell.popupScreen === modelData
 
-    visible: primary && !Shell.missionOpen && !Shell.launchpadOpen && !remapping
+    visible: primary && !remapping
     anchors { bottom: true; left: true; right: true }
     implicitHeight: dockH + margin + (magnify ? Math.ceil(size * (maxScale - 1)) : 0) + 40
     exclusiveZone: autohide ? 0 : dockH + margin
@@ -228,7 +228,7 @@ PanelWindow {
     // where minimised windows fly to (screen coordinates): restore = the window's own tile,
     // minimise = the slot its tile is about to take (end of the minimised group, after the row
     // re-centres around the new tile)
-    Component.onCompleted: { Shell.docks[modelData.name] = dock; sync() }
+    Component.onCompleted: { Shell.docks[modelData.name] = dock; Shell.probed["dock"] = dock; sync() }
     // the tile a window being minimised lands on, once the Dock has made room for it (else null)
     function liveTarget(address) {
         if (!dock.revealed) return null
@@ -567,7 +567,6 @@ PanelWindow {
     }
 
     // read by motion/Probe.qml
-    function probeWindow() { return shelf.Window.window }
     function probeTiles() { const o = []; for (let i = 0; i < itemRep.count; i++) o.push(itemRep.itemAt(i)); return o }
     function probeState() {
         const n = v => v.toFixed(3)

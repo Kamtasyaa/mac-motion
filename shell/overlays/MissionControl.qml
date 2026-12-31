@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.config
+import qs.motion
 import qs.services
 import qs.widgets
 
@@ -16,17 +17,18 @@ PanelWindow {
     required property ShellScreen modelData
     screen: modelData
     readonly property var mon: Hyprland.monitorFor(modelData)
-    visible: Shell.missionOpen
+    readonly property bool want: Shell.missionOpen
+    visible: want || tSpring.running || t > 0
     anchors { top: true; bottom: true; left: true; right: true }
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
-    WlrLayershell.namespace: "orchard-full"
+    WlrLayershell.namespace: "orchard-mission"
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: visible && Shell.mainScreen === modelData ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: want && Shell.mainScreen === modelData ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     readonly property int wsId: mon && mon.activeWorkspace ? mon.activeWorkspace.id : 1
     readonly property var wins: Wm.clients.filter(c =>
-        Shell.exposeApp ? c["class"] === Shell.exposeApp && !Wm.isMinimized(c)
+        app ? c["class"] === app && !Wm.isMinimized(c)
                         : c.workspace.id === wsId && c.monitor === (mon ? mon.id : 0))
     readonly property var spaces: {
         const ids = Wm.workspaces.filter(w => !mon || w.monitorID === mon.id).map(w => w.id)
@@ -34,19 +36,36 @@ PanelWindow {
         return ids.sort((a, b) => a - b)
     }
 
-    property real t: 0            // 0 = windows where they are, 1 = spread out
-    onVisibleChanged: { if (visible) { t = 0; anim.restart(); keys.forceActiveFocus() } }
-    NumberAnimation { id: anim; target: win; property: "t"; to: 1; duration: 440; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] }
-    function close(then) {
-        out.then = then || null
-        out.restart()
+    // 0 = windows where they are, 1 = spread out. One spring both ways: closing half-way through
+    // opening turns it around from where it is.
+    readonly property real t: Math.max(0, tSpring.value)
+    Spring { id: tSpring; target: win.want && win.primed ? 1 : 0; spec: Motion.spec("mission.open"); onSettled: if (!win.want) win.finish() }
+    property string app: ""              // App Exposé's app, kept until the windows are back
+    property var then: null
+    // the first pictures of the windows arrive a frame or two after opening. Until then the real
+    // windows are still what you see, so nothing moves before the copies are there (6 frames at most)
+    property bool primed: false
+    FrameAnimation {
+        property int n: 0
+        running: win.want && !win.primed
+        onRunningChanged: n = 0
+        onTriggered: if (++n > 6 || n > 1 && Array.from(stage.children).every(c => c.captured !== false)) win.primed = true
     }
-    NumberAnimation {
-        id: out; target: win; property: "t"; to: 0; duration: 340; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1]
-        property var then: null
-        onFinished: { Shell.missionOpen = false; Shell.exposeApp = ""; if (then) then() }
-    }
+    onWantChanged: if (want) { if (!visible || t === 0) primed = false; then = null; app = Shell.exposeApp; keys.forceActiveFocus() }
+    function close(fn) { then = fn || null; Shell.missionOpen = false }
+    function finish() { const f = then; then = null; app = ""; Shell.exposeApp = ""; if (f) f() }
 
+    // the desktop without its windows: they are all in here, as live pictures. It comes in quickly
+    // so shadows and title bars (not part of those pictures) dissolve instead of blinking off
+    Image {
+        anchors.fill: parent
+        source: win.visible ? Theme.wallpaperUrl : ""
+        sourceSize: Qt.size(win.width * 2, win.height * 2)
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: false
+        // never quite 0: the picture is handed to the GPU before anything moves, not on the first moving frame
+        opacity: Math.max(0.004, Math.min(1, win.t * 5))
+    }
     Rectangle {
         anchors.fill: parent
         color: Qt.rgba(0.05, 0.06, 0.1, 0.38 * win.t)
@@ -61,7 +80,7 @@ PanelWindow {
     // ---- Spaces bar ---------------------------------------------------------------------
     Row {
         id: spacesBar
-        visible: !Shell.exposeApp
+        visible: !win.app
         anchors.horizontalCenter: parent.horizontalCenter
         y: 14 - (1 - win.t) * 40
         opacity: win.t
@@ -156,7 +175,7 @@ PanelWindow {
     Item {
         id: area
         x: 60
-        y: Shell.exposeApp ? 60 : spacesBar.y + 168 * win.height / win.width + 60
+        y: win.app ? 60 : spacesBar.y + 168 * win.height / win.width + 60
         width: win.width - 120
         height: win.height - y - 60
 
@@ -175,38 +194,55 @@ PanelWindow {
             return best
         }
 
-        Repeater {
+        Item {
+          id: stage
+          parent: win.contentItem
+          anchors.fill: parent
+          Repeater {
             // no tiles while closed: each tile streams its window (ScreencopyView live), and the
             // client list is rebuilt on every focus change, so hidden tiles re-captured every window
             // on every click (Hyprland reports each as a screencast)
-            model: win.visible ? win.wins : []
+            // keyed by window: a refresh of the list moves tiles, it doesn't rebuild them
+            model: ScriptModel { values: win.visible ? win.wins : []; objectProp: "address" }
             Item {
                 id: tile
                 required property var modelData
                 required property int index
-                readonly property var client: modelData
+                readonly property var client: Wm.clients.find(c => c.address === modelData.address) ?? modelData
                 readonly property var toplevel: Hyprland.toplevels.values.find(t => ("0x" + t.address) === modelData.address || t.address === modelData.address) ?? null
                 readonly property int col: index % area.layout.cols
                 readonly property int row: Math.floor(index / area.layout.cols)
                 readonly property int inRow: Math.min(area.layout.cols, win.wins.length - row * area.layout.cols)
                 readonly property real sw: modelData.size[0] * area.layout.s
                 readonly property real sh: modelData.size[1] * area.layout.s
-                // spread position
+                // spread position; glides over when the grid changes under it (a window moved to another Space)
                 readonly property real gx: area.x + (area.width - inRow * area.layout.cw) / 2 + col * area.layout.cw + (area.layout.cw - sw) / 2
                 readonly property real gy: area.y + row * area.layout.ch + (area.layout.ch - sh) / 2
+                readonly property bool glide: win.t > 0.3
+                Spring { id: gxS; target: tile.gx; animate: tile.glide; spec: Motion.spec("mission.relayout"); epsilon: 0.3 }
+                Spring { id: gyS; target: tile.gy; animate: tile.glide; spec: Motion.spec("mission.relayout"); epsilon: 0.3 }
+                Spring { id: gsS; target: area.layout.s; animate: tile.glide; spec: Motion.spec("mission.relayout") }
                 // real position on screen
-                readonly property real rx: modelData.at[0] - (win.mon ? win.mon.x : 0)
-                readonly property real ry: modelData.at[1] - (win.mon ? win.mon.y : 0)
-                parent: win.contentItem
-                x: dragging ? x : rx + (gx - rx) * win.t
-                y: dragging ? y : ry + (gy - ry) * win.t
-                width: modelData.size[0] + (sw - modelData.size[0]) * win.t
-                height: modelData.size[1] + (sh - modelData.size[1]) * win.t
+                readonly property real rx: client.at[0] - (win.mon ? win.mon.x : 0)
+                readonly property real ry: client.at[1] - (win.mon ? win.mon.y : 0)
+                readonly property real s: 1 + (gsS.value - 1) * win.t
+                readonly property real homeX: rx + (gxS.value - rx) * win.t
+                readonly property real homeY: ry + (gyS.value - ry) * win.t
+                x: dragging ? x : homeX + backX.value
+                y: dragging ? y : homeY + backY.value
+                width: client.size[0] * s
+                height: client.size[1] * s
+                // let go anywhere: springs back into the grid
+                Spring { id: backX; spec: Motion.spec("mission.return"); epsilon: 0.3 }
+                Spring { id: backY; spec: Motion.spec("mission.return"); epsilon: 0.3 }
                 property bool dragging: mouse.drag.active
+                readonly property bool captured: shot.hasContent
+                onDraggingChanged: if (!dragging) { backX.from(x - homeX); backY.from(y - homeY) }
                 Drag.active: dragging
                 Drag.hotSpot.x: width / 2
                 Drag.hotSpot.y: height / 2
-                z: dragging ? 10 : 1
+                // stacked like the real windows (most recently used on top)
+                z: dragging ? 2000 : 1000 - client.focusHistoryID
 
                 Rectangle {
                     anchors.fill: parent
@@ -217,24 +253,34 @@ PanelWindow {
                     border.color: Theme.accent
                     visible: mouse.containsMouse && !tile.dragging
                 }
-                ScreencopyView {
-                    id: shot
-                    anchors.fill: parent
-                    captureSource: tile.toplevel ? tile.toplevel.wayland : null
-                    live: true
-                    layer.enabled: true
-                    layer.effect: MultiEffect {
-                        maskEnabled: true
-                        maskSource: roundMask
-                        shadowEnabled: true; shadowBlur: 0.6; shadowColor: Qt.rgba(0, 0, 0, 0.4); shadowVerticalOffset: 6
-                    }
-                }
+                // drawn once at the window's own size and scaled as a picture, so the rounded corners and
+                // the shadow are not rebuilt at a new size on every frame
                 Item {
-                    id: roundMask
-                    anchors.fill: parent
-                    visible: false
-                    layer.enabled: true
-                    Rectangle { anchors.fill: parent; radius: 12 * Math.max(0.5, area.layout.s) }
+                    width: tile.client.size[0]; height: tile.client.size[1]
+                    scale: tile.s
+                    transformOrigin: Item.TopLeft
+                    RectangularShadow {
+                        anchors.fill: parent
+                        radius: 12; blur: 40; offset.y: 12
+                        color: Qt.rgba(0, 0, 0, 0.45)
+                    }
+                    ScreencopyView {
+                        id: shot
+                        anchors.fill: parent
+                        captureSource: tile.toplevel ? tile.toplevel.wayland : null
+                        live: true
+                        layer.enabled: true
+                        layer.smooth: true
+                        layer.mipmap: true
+                        layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask; maskThresholdMin: 0.5; maskSpreadAtMin: 1 }
+                    }
+                    Item {
+                        id: roundMask
+                        anchors.fill: parent
+                        visible: false
+                        layer.enabled: true
+                        Rectangle { anchors.fill: parent; radius: 12 }
+                    }
                 }
                 Image {
                     visible: !shot.hasContent
@@ -244,7 +290,7 @@ PanelWindow {
                 }
                 // label under the window on hover (Tahoe shows app icon + title)
                 Row {
-                    visible: win.t > 0.95 && (mouse.containsMouse || Shell.exposeApp)
+                    visible: win.t > 0.95 && (mouse.containsMouse || win.app !== "")
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.top: parent.bottom; anchors.topMargin: 8
                     spacing: 6
@@ -268,18 +314,24 @@ PanelWindow {
                     hoverEnabled: true
                     drag.target: tile
                     onReleased: {
-                        if (tile.dragging) { tile.Drag.drop(); Wm.refresh() }
+                        if (tile.Drag.active) { tile.Drag.drop(); Wm.refresh() }
                     }
-                    onClicked: { const c = tile.modelData; win.close(() => Wm.focusWindow(c)) }
+                    // comes to the front right away, so it is on top while the windows fly home
+                    onClicked: { const c = tile.client; win.close(null); Wm.focusWindow(c) }
                 }
             }
         }
 
+          }
         Text {
             visible: win.wins.length === 0
             anchors.centerIn: parent
-            text: Shell.exposeApp ? "No Windows" : ""
+            text: win.app ? "No Windows" : ""
             font.family: Theme.fontDisplay; font.pixelSize: 22; color: Qt.rgba(1, 1, 1, 0.7)
         }
     }
+
+    // read by motion/Probe.qml
+    Component.onCompleted: Shell.probed["mission"] = win
+    function probeState() { const o = [t]; for (const c of stage.children) if (c.homeX !== undefined) o.push(c.x, c.y, c.width); return o }
 }

@@ -4,6 +4,7 @@ import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import qs.config
+import qs.motion
 import qs.services
 import qs.widgets
 
@@ -48,31 +49,68 @@ PanelWindow {
     readonly property int pages: Math.max(1, Math.ceil(apps.length / perPage))
     onAppsChanged: { page = 0; sel = ql ? 0 : -1 }
 
-    property real t: 0
-    onVisibleChanged: {
-        if (visible) { search.text = ""; category = "All"; page = 0; t = 0; inAnim.restart(); search.forceActiveFocus() }
-    }
-    NumberAnimation { id: inAnim; target: win; property: "t"; to: 1; duration: 380; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] }
-    NumberAnimation { id: outAnim; target: win; property: "t"; to: 0; duration: 200; easing.type: Easing.OutCubic; onFinished: Shell.launchpadOpen = false }
-    function close() { outAnim.restart() }
+    // Hyprland fades the layer (and its blur); the grid's zoom runs here and keeps going through
+    // a close and a re-open, so changing your mind half-way never jumps.
+    readonly property real t: tSpring.value
+    Spring { id: tSpring; target: win.visible ? 1 : 0; spec: Motion.spec("launchpad.open") }
+    readonly property real zoom: Motion.spec("launchpad.open").from || 1.06
+    onVisibleChanged: if (visible) { search.text = ""; category = "All"; page = 0; pageSpring.jump(0); search.forceActiveFocus() }
+    function close() { Shell.launchpadOpen = false }
     function launch(e) { Apps.launch(e); close() }
 
-    Rectangle { anchors.fill: parent; color: Qt.rgba(0.04, 0.05, 0.08, 0.32 * win.t) }
+    Rectangle { anchors.fill: parent; color: Qt.rgba(0.04, 0.05, 0.08, 0.32) }
     MouseArea {
         anchors.fill: parent
         onClicked: win.close()
         onWheel: ev => {
+            // two fingers: the page is stuck to them, and flies on with their speed on release
+            if (ev.pixelDelta.x !== 0 || ev.pixelDelta.y !== 0) {
+                pages.drag(Math.abs(ev.pixelDelta.x) >= Math.abs(ev.pixelDelta.y) ? ev.pixelDelta.x : ev.pixelDelta.y)
+                if (ev.phase === Qt.ScrollEnd) pages.release()
+                return
+            }
+            if (ev.phase === Qt.ScrollEnd) { pages.release(); return }
+            // a wheel: one page a notch
             if (Math.abs(ev.angleDelta.y) + Math.abs(ev.angleDelta.x) < 30) return
-            const d = (ev.angleDelta.y || -ev.angleDelta.x) < 0 ? 1 : -1
-            if (!wheelCool.running) { win.page = Math.max(0, Math.min(win.pages - 1, win.page + d)); wheelCool.start() }
+            win.page = Math.max(0, Math.min(win.pages - 1, win.page + ((ev.angleDelta.y || -ev.angleDelta.x) < 0 ? 1 : -1)))
         }
     }
-    Timer { id: wheelCool; interval: 380 }
+    QtObject {
+        id: pages
+        property real speed: 0
+        property real last: 0
+        property bool held: false
+        function drag(dx) {
+            const now = Date.now(), dt = Math.max(0.004, (now - last) / 1000)
+            if (!held) { held = true; speed = 0 }
+            else speed += (dx / dt - speed) * (1 - Math.exp(-dt / 0.04))
+            last = now
+            const x = pageSpring.value, end = -(win.pages - 1) * win.width
+            const beyond = x + dx > 0 || x + dx < end          // rubber band past the first / last page
+            pageSpring.stop()
+            pageSpring.velocity = 0
+            pageSpring.value = x + (beyond ? dx * 0.35 : dx)
+            letGo.restart()
+        }
+        function release() {
+            if (!held) return
+            held = false
+            letGo.stop()
+            const v = Date.now() - last > 80 ? 0 : speed
+            // where it would coast to decides the page, never more than one away
+            const to = Math.round(-(pageSpring.value + v * 0.18) / win.width)
+            win.page = Math.max(0, Math.min(win.pages - 1, Math.max(win.page - 1, Math.min(win.page + 1, to))))
+            pageSpring.from(pageSpring.value, v)
+        }
+    }
+    Timer { id: letGo; interval: 90; onTriggered: pages.release() }     // no end event from this device
+    Spring { id: pageSpring; target: -win.page * win.width; animate: win.visible && !resized.running; spec: Motion.spec("launchpad.page"); epsilon: 0.3 }
+    Timer { id: resized; interval: 50 }
+    onWidthChanged: resized.restart()
 
     Item {
         anchors.fill: parent
-        opacity: win.t
-        scale: 1.06 - 0.06 * win.t
+        scale: win.zoom + (1 - win.zoom) * win.t
 
         // search
         Popover {
@@ -138,8 +176,7 @@ PanelWindow {
             height: win.rows * 150
             clip: false
             Row {
-                x: -win.page * win.width
-                Behavior on x { NumberAnimation { duration: 460; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } }
+                x: pageSpring.value
                 spacing: win.width - pagesView.width
                 Repeater {
                     model: win.pages
@@ -171,8 +208,8 @@ PanelWindow {
                                     sourceSize: Qt.size(176, 176)
                                     mipmap: true
                                     asynchronous: true
-                                    scale: cm.pressed ? 0.92 : 1
-                                    Behavior on scale { NumberAnimation { duration: 90 } }
+                                    scale: pressSpring.value
+                                    Spring { id: pressSpring; target: cm.pressed ? 0.92 : 1; spec: Motion.spec("launchpad.press"); epsilon: 0.002 }
                                 }
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
@@ -217,4 +254,8 @@ PanelWindow {
             }
         }
     }
+
+    // read by motion/Probe.qml
+    Component.onCompleted: Shell.probed["launchpad"] = win
+    function probeState() { return [t, pageSpring.value] }
 }

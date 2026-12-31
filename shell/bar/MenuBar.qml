@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Services.SystemTray
 import qs.config
+import qs.motion
 import qs.services
 import qs.widgets
 
@@ -26,7 +27,7 @@ PanelWindow {
     property bool remapping: false
     onOverGameChanged: { remapping = true; remapTimer.restart() }
     Timer { id: remapTimer; interval: 30; onTriggered: bar.remapping = false }
-    visible: !Shell.missionOpen && !remapping
+    visible: !remapping
 
     readonly property color fg: Theme.barText
 
@@ -193,8 +194,8 @@ PanelWindow {
                     anchors.centerIn: parent
                     width: parent.width; height: Theme.barHeight - 3; radius: height / 2
                     color: Theme.barHighlight
-                    opacity: micMouse.pressed ? 1 : 0
-                    Behavior on opacity { NumberAnimation { duration: 90 } }
+                    opacity: micFade.value
+                    Spring { id: micFade; target: micMouse.pressed ? 1 : 0; spec: Motion.spec("fade.quick"); epsilon: 0.005 }
                 }
                 Glyph {
                     anchors.centerIn: parent

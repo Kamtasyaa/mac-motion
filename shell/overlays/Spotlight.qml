@@ -6,6 +6,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.config
+import qs.motion
 import qs.services
 import qs.widgets
 import "../widgets/Emoji.js" as Emoji
@@ -344,6 +345,11 @@ PanelWindow {
     // ---- view ---------------------------------------------------------------------------
     Item {
         id: box
+        readonly property real grow: Motion.spec("spotlight.open").from || 1
+        transformOrigin: Item.Top
+        scale: grow + (1 - grow) * boxSpring.value
+        Spring { id: boxSpring; target: 1; spec: Motion.spec("spotlight.open"); epsilon: 0.002 }
+        Connections { target: win; function onVisibleChanged() { if (win.visible) boxSpring.from(0) } }
         width: Math.min(win.mode === "clipboard" ? 860 : 700, win.width - 80)
         x: (win.width - width) / 2
         y: Math.round(win.height * 0.24)

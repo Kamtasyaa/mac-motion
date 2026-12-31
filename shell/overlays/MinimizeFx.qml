@@ -276,4 +276,8 @@ PanelWindow {
             }
         }
     }
+
+    // read by motion/Probe.qml
+    Component.onCompleted: Shell.probed["fx"] = win
+    function probeState() { return [p, ghostX.value, ghostY.value] }
 }
