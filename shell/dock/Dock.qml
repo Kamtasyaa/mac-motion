@@ -6,6 +6,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.config
+import qs.motion
 import qs.services
 import qs.widgets
 
@@ -59,13 +60,21 @@ PanelWindow {
 
     // un-magnified layout: tile = size + 4 wide, divider 17
     readonly property int tileW: size + 4
-    readonly property real baseRowW: (itemModel.count + minModel.count + 2) * tileW + 17
+    // tiles on their way out still have a place in the row; everything counts the ones that stay.
+    // Row width, slots and gaps move on the same spring, so together they stay in step.
+    readonly property real baseRowW: (countSpring.value + 2) * tileW + 17
+    Spring { id: countSpring; target: dock.liveItems + dock.liveMins; spec: Motion.spec("dock.gap"); epsilon: 0.002; property bool settledOnce: false }
+    property int liveItems: 0
+    property int liveMins: 0
     readonly property real baseW: baseRowW + pad * 2
     readonly property real baseLeft: (width - baseW) / 2 + pad          // row start, in window coords
-    readonly property real baseMouse: hoverArea.mx - baseLeft
-    function slotOf(i) { return i * tileW + tileW / 2 + (i >= itemModel.count ? 17 : 0) }
-    property real magAmount: magnify && hovering && dragIndex < 0 ? 1 : 0
-    Behavior on magAmount { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+    readonly property real baseMouse: hoverArea.mx + reenter.value - baseLeft
+    function slotOf(i) { return i * tileW + tileW / 2 + (i >= liveItems ? 17 : 0) }
+    readonly property real magAmount: Math.max(0, magSpring.value)
+    Spring { id: magSpring; target: dock.magnify && dock.hovering && dock.dragIndex < 0 ? 1 : 0; spec: Motion.spec("dock.magnify") }
+    // coming back in somewhere else while the icons are still shrinking: the bulge slides over
+    // from where it was instead of jumping
+    Spring { id: reenter; spec: Motion.spec("dock.reenter"); epsilon: 0.2 }
 
     // ---- model --------------------------------------------------------------------------
     readonly property var defaultPins: {
@@ -114,19 +123,49 @@ PanelWindow {
             const w = want[i]
             let j = -1
             for (let k = i; k < model.count; k++) if (model.get(k).uid === w.uid) { j = k; break }
-            if (j < 0) { model.insert(i, w); continue }
+            if (j < 0) { model.insert(i, Object.assign({ leaving: false, live: 0 }, w)); continue }
             if (j !== i) model.move(j, i, 1)
             const cur = model.get(i)
             for (const f of fields) if (cur[f] !== w[f]) model.setProperty(i, f, w[f])
         }
-        if (model.count > want.length) model.remove(want.length, model.count - want.length)
+    }
+    // Tiles that are gone from `want` close their gap first (tileGone removes them then), staying
+    // behind the tile they stood behind.
+    function syncTiles(model, want, fields) {
+        const uids = want.map(w => w.uid)
+        const full = want.slice()
+        for (let i = 0; i < model.count; i++) {
+            const m = model.get(i)
+            if (uids.includes(m.uid)) continue
+            const prev = i > 0 ? full.findIndex(w => w.uid === model.get(i - 1).uid) : -1
+            full.splice(prev + 1, 0, { uid: m.uid })
+        }
+        // new tiles are born with their place, so they don't glide in from the first slot
+        let at = 0
+        syncModel(model, full.map(w => Object.assign({}, w, { live: uids.includes(w.uid) ? at++ : at })), [])
+        let live = 0
+        for (let i = 0; i < model.count; i++) {
+            const w = want.find(x => x.uid === model.get(i).uid)
+            if (w) for (const f of fields) if (model.get(i)[f] !== w[f]) model.setProperty(i, f, w[f])
+            if (model.get(i).leaving !== !w) model.setProperty(i, "leaving", !w)
+            if (model.get(i).live !== live) model.setProperty(i, "live", live)
+            if (w) live++
+        }
+    }
+    function tileGone(model, uid) {
+        for (let i = 0; i < model.count; i++)
+            if (model.get(i).uid === uid && model.get(i).leaving) { model.remove(i); return }
     }
     function sync() {
         const want = computeItems()
-        syncModel(itemModel, want, ["appId", "cls", "pinned"])
+        const mins = Wm.clients.filter(c => Wm.isMinimized(c)).map(c => ({ uid: c.address }))
+        liveItems = want.length
+        liveMins = mins.length
+        syncTiles(itemModel, want, ["appId", "cls", "pinned"])
         const plain = want.map(w => ({ id: w.appId, cls: w.cls, pinned: w.pinned }))
         if (JSON.stringify(plain) !== JSON.stringify(items)) items = plain
-        syncModel(minModel, Wm.clients.filter(c => Wm.isMinimized(c)).map(c => ({ uid: c.address })), [])
+        syncTiles(minModel, mins, [])
+        if (!countSpring.settledOnce) { countSpring.settledOnce = true; countSpring.jump(liveItems + liveMins) }
     }
     ListModel { id: itemModel }
     ListModel { id: minModel }
@@ -195,7 +234,7 @@ PanelWindow {
         if (!dock.revealed) return null
         for (let i = 0; i < minRep.count; i++) {
             const t = minRep.itemAt(i)
-            if (t && t.key === address) {
+            if (t && t.key === address && !t.leaving) {
                 const c = t.iconCentre()
                 return { x: c.x, y: dock.modelData.height - dock.height + c.y, w: c.w }
             }
@@ -215,7 +254,7 @@ PanelWindow {
             }
         }
         const p = divider.mapToItem(null, divider.width / 2, divider.height / 2)
-        const n = itemModel.count + minModel.count
+        const n = liveItems + liveMins
         return { x: baseLeft + slotOf(n) - (restore ? 0 : tileW / 2), y: dock.revealed ? top + p.y : hiddenY, w: dock.size }
     }
 
@@ -259,7 +298,7 @@ PanelWindow {
         dragIndex = i; dragTarget = i; dragOut = false
         grabDX = dx; grabDY = dy
         dragIcon = iconOf(items[i])
-        ghostTimer.restart()
+        ghostTimer.begin()
         dragMove(x, y)
     }
     function dragMove(x, y) {
@@ -290,17 +329,17 @@ PanelWindow {
         // settle into the gap, then commit the new order
         const p = divider.mapToItem(null, 0, divider.height / 2)
         setGhost(baseLeft + slotOf(dragTarget), p.y, "settle")
-        settleTimer.restart()
     }
     function endDrag() {
         ghostTimer.stop()
         dragIndex = -1; dragTarget = -1; dragOut = false; ghostReady = false
     }
-    Timer { id: ghostTimer; interval: 40; onTriggered: dock.ghostReady = true }
-    Timer {
-        id: settleTimer
-        interval: 180
-        onTriggered: {
+    AfterFrames { id: ghostTimer; onDone: dock.ghostReady = true }
+    Connections {
+        target: Shell
+        enabled: dock.primary
+        function onDockGhostLanded() {
+            if (dock.dragIndex < 0) return
             const from = dock.dragIndex, to = dock.dragTarget
             dock.shiftAnim = false                // the model move puts tiles where the shifts had them
             if (from >= 0 && to >= 0 && from !== to) {
@@ -311,10 +350,10 @@ PanelWindow {
             }
             dock.endDrag()
             Qt.callLater(() => dock.shiftAnim = true)
-            clearGhost.restart()                  // tile is back: drop the ghost a frame later
+            clearGhost.begin()                    // tile is back: drop the ghost two frames later
         }
     }
-    Timer { id: clearGhost; interval: 40; onTriggered: if (Shell.dockDrag && Shell.dockDrag.mode === "settle") Shell.dockDrag = null }
+    AfterFrames { id: clearGhost; onDone: if (Shell.dockDrag && Shell.dockDrag.mode === "settle") Shell.dockDrag = null }
 
     // tile coordinates are in this (bottom-anchored) window; menus open above the icon
     function ctx(x, y, items) { Shell.contextMenu(dock.modelData, x, dock.modelData.height - dock.height + y, items, true) }
@@ -362,7 +401,15 @@ PanelWindow {
     HoverHandler {
         id: hoverArea
         readonly property bool containsMouse: hovered
-        readonly property real mx: hovered ? point.position.x : -1000
+        property real mx: -1000                // stays where the pointer left, for the way out
+        readonly property real px: point.position.x
+        onPxChanged: if (hovered) mx = px
+        onHoveredChanged: {
+            if (!hovered) return
+            const was = mx + reenter.value
+            mx = px
+            if (dock.magAmount > 0.02) reenter.from(was - mx); else reenter.jump(0)
+        }
     }
 
     Item {
@@ -371,8 +418,8 @@ PanelWindow {
         width: baseW
         height: dock.dockH
         x: (dock.width - width) / 2
-        y: dock.height - height - dock.margin + (dock.revealed ? 0 : dock.dockH + dock.margin + 4)
-        Behavior on y { NumberAnimation { duration: 380; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } }
+        y: dock.height - height - dock.margin + hideSpring.value
+        Spring { id: hideSpring; target: dock.revealed ? 0 : dock.dockH + dock.margin + 4; spec: Motion.spec("dock.hide"); epsilon: 0.1 }
 
         RectangularShadow {
             anchors.fill: glass
@@ -404,7 +451,8 @@ PanelWindow {
                     required property string appId
                     required property string cls
                     required property bool pinned
-                    required property int index
+                    required property int live
+                    required leaving
                     readonly property var entry: ({ id: appId, cls: cls, pinned: pinned })
                     key: uid
                     item: entry
@@ -416,17 +464,18 @@ PanelWindow {
                     magnify: dock.magnify
                     maxScale: dock.maxScale
                     mouseX: dock.baseMouse
-                    slot: dock.slotOf(index)
+                    slotTarget: dock.slotOf(live)
+                    onGone: dock.tileGone(itemModel, uid)
                     amount: dock.magAmount
                     draggable: pinned && !dock.fixedId(appId)
                     held: dock.dragIndex >= 0
-                    ghosted: dock.dragIndex === index && dock.ghostReady
-                    collapsed: dock.dragIndex === index && dock.dragOut
-                    shift: dock.shiftFor(index)
+                    ghosted: !leaving && dock.dragIndex === live && dock.ghostReady
+                    collapsed: !leaving && dock.dragIndex === live && dock.dragOut
+                    shift: leaving ? 0 : dock.shiftFor(live)
                     shiftAnim: dock.shiftAnim
                     onActivated: tile => dock.open(entry, tile)
                     onContext: (x, y) => dock.contextFor(entry, x, y)
-                    onDragStart: (x, y, dx, dy) => dock.dragStart(index, x, y, dx, dy)
+                    onDragStart: (x, y, dx, dy) => dock.dragStart(live, x, y, dx, dy)
                     onDragMove: (x, y) => dock.dragMove(x, y)
                     onDragEnd: cancel => dock.dragEnd(cancel)
                 }
@@ -448,7 +497,8 @@ PanelWindow {
                 model: minModel
                 DockTile {
                     required property string uid
-                    required property int index
+                    required property int live
+                    required leaving
                     readonly property var win: Wm.clients.find(c => c.address === uid) ?? null
                     readonly property string winClass: win ? win["class"] : ""
                     key: uid
@@ -463,7 +513,8 @@ PanelWindow {
                     magnify: dock.magnify
                     maxScale: dock.maxScale
                     mouseX: dock.baseMouse
-                    slot: dock.slotOf(itemModel.count + index)
+                    slotTarget: dock.slotOf(dock.liveItems + live)
+                    onGone: dock.tileGone(minModel, uid)
                     amount: dock.magAmount
                     held: dock.dragIndex >= 0
                     // the minimise / restore effect is drawing this window right now
@@ -484,7 +535,7 @@ PanelWindow {
                 magnify: dock.magnify
                 maxScale: dock.maxScale
                 mouseX: dock.baseMouse
-                slot: dock.slotOf(itemModel.count + minModel.count)
+                slotTarget: dock.slotOf(dock.liveItems + dock.liveMins)
                 held: dock.dragIndex >= 0
                 amount: dock.magAmount
                 onActivated: Apps.openFinder(Settings.home + "/Downloads")
@@ -503,7 +554,7 @@ PanelWindow {
                 magnify: dock.magnify
                 maxScale: dock.maxScale
                 mouseX: dock.baseMouse
-                slot: dock.slotOf(itemModel.count + minModel.count + 1)
+                slotTarget: dock.slotOf(dock.liveItems + dock.liveMins + 1)
                 held: dock.dragIndex >= 0
                 amount: dock.magAmount
                 onActivated: Apps.openFinder("trash:///")
@@ -513,5 +564,14 @@ PanelWindow {
                     { text: "Empty Bin", enabled: Trash.full, action: () => Shell.confirm("emptytrash") }])
             }
         }
+    }
+
+    // read by motion/Probe.qml
+    function probeWindow() { return shelf.Window.window }
+    function probeTiles() { const o = []; for (let i = 0; i < itemRep.count; i++) o.push(itemRep.itemAt(i)); return o }
+    function probeState() {
+        const n = v => v.toFixed(3)
+        return [n(magAmount), n(hideSpring.value), n(shelf.x), n(shelf.width)]
+            .concat(probeTiles().map(t => n(t.sz) + ":" + n(t.width) + ":" + n(t.probeLift) + ":" + n(t.iconCentre().x) + ":" + n(baseLeft + t.slot)))
     }
 }

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import qs.config
+import qs.motion
 import qs.services
 import qs.widgets
 
@@ -20,7 +21,11 @@ Item {
     property bool magnify: false
     property real maxScale: 1.6
     property real mouseX: -1000          // pointer, in the un-magnified row's coordinates
-    property real slot: 0                // this tile's centre in the un-magnified row
+    property real slotTarget: 0          // this tile's centre in the un-magnified row, once the row is at rest
+    readonly property real slot: slotSpring.value
+    property bool leaving: false         // no longer in the Dock: closes its gap, then says `gone`
+    signal gone()
+    readonly property real probeLift: bounce.lift
     property real rowLeft: 0             // where the un-magnified row starts, in window coordinates
     property real amount: 0              // 0..1: magnification eases in/out as the pointer enters/leaves
     // drag-to-reorder (driven by the Dock)
@@ -45,15 +50,23 @@ Item {
         ? 1 + (maxScale - 1) * amount * Math.pow(Math.cos(dist / reach * Math.PI / 2), 2) : 1
     readonly property real sz: baseSize * scaleNow
 
-    // new tiles grow in (a window minimised, an app launched), like the Dock opening a gap
-    property real appear: 0
-    NumberAnimation on appear { from: 0; to: 1; duration: 320; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] }
+    // the gap: opens for a new tile, closes for one that leaves or is dragged out
+    Spring {
+        id: openSpring
+        initial: 0
+        target: tile.leaving || tile.collapsed ? 0 : 1
+        spec: Motion.spec("dock.gap")
+        epsilon: 0.002
+        onSettled: if (tile.leaving) tile.gone()
+    }
+    Component.onCompleted: slotSpring.jump(slotTarget)     // born in place, not gliding in from slot 0
+    Spring { id: slotSpring; target: tile.slotTarget; animate: tile.shiftAnim; spec: Motion.spec("dock.gap"); epsilon: 0.05 }
+    Spring { id: shiftSpring; target: tile.shift; animate: tile.shiftAnim; spec: Motion.spec("dock.shift"); epsilon: 0.1 }
+    readonly property real open: Math.max(0, openSpring.value)
 
-    width: collapsed ? 0 : (sz + 4) * appear
+    width: (sz + 4) * open
     height: baseSize
-    Behavior on width { enabled: !tile.magnify || tile.held; NumberAnimation { duration: 260; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } }
-    transform: Translate { x: tile.shift }
-    Behavior on shift { enabled: tile.shiftAnim; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+    transform: Translate { x: shiftSpring.value }
 
     // Launch bounce: until the app's window shows up (Dock stops it), 10 s at most.
     property bool bouncing: false
@@ -77,13 +90,8 @@ Item {
     }
 
     // Bin: short pop when something lands in it
-    property real popScale: 1
-    function pop() { popAnim.restart() }
-    SequentialAnimation {
-        id: popAnim
-        NumberAnimation { target: tile; property: "popScale"; to: 1.2; duration: 110; easing.type: Easing.OutQuad }
-        NumberAnimation { target: tile; property: "popScale"; to: 1; duration: 260; easing.type: Easing.OutBack }
-    }
+    function pop() { popSpring.kick(Motion.spec("dock.pop").kick || 5) }
+    Spring { id: popSpring; target: 1; spec: Motion.spec("dock.pop"); epsilon: 0.002 }
 
     // icon centre in window coordinates + its current size (minimise / restore target)
     function iconCentre() {
@@ -92,28 +100,28 @@ Item {
     }
 
     // pressed: darkens, eases back on release
-    property real dark: mouse.pressed && !mouse.dragging ? 1 : 0
-    Behavior on dark { NumberAnimation { duration: 140 } }
+    readonly property real dark: darkSpring.value
+    Spring { id: darkSpring; target: mouse.pressed && !mouse.dragging ? 1 : 0; spec: Motion.spec("fade.quick"); epsilon: 0.005 }
 
     Item {
         id: iconBox
         width: tile.sz; height: tile.sz
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        property real lift: 0
-        anchors.bottomMargin: lift
-        opacity: tile.ghosted || tile.collapsed ? 0 : 1
-        scale: tile.popScale
+        anchors.bottomMargin: bounce.lift
+        // a restored window has left its tile: only the gap closes
+        opacity: tile.ghosted || tile.collapsed || tile.leaving && tile.minimizedWindow ? 0 : 1
+        // a minimised window lands at full size; app icons grow and shrink with their gap
+        scale: popSpring.value * (tile.minimizedWindow ? 1 : Math.min(1, tile.open))
         transformOrigin: Item.Bottom
         layer.enabled: tile.dark > 0.01
         layer.effect: MultiEffect { brightness: -0.28 * tile.dark }
 
-        SequentialAnimation on lift {
-            running: tile.bouncing
-            loops: Animation.Infinite
-            NumberAnimation { from: 0; to: tile.baseSize * 0.42; duration: 300; easing.type: Easing.OutQuad }
-            NumberAnimation { from: tile.baseSize * 0.42; to: 0; duration: 300; easing.type: Easing.InQuad }
-            onRunningChanged: if (!running) iconBox.lift = 0
+        Bounce {
+            id: bounce
+            bouncing: tile.bouncing
+            period: Motion.spec("dock.bounce").period || 0.6
+            height: tile.baseSize * (Motion.spec("dock.bounce").height || 0.5)
         }
 
         Image {
@@ -148,8 +156,8 @@ Item {
         // minimised windows carry their app's icon as a badge, like macOS
         Image {
             visible: tile.minimizedWindow
-            opacity: tile.ghosted ? 0 : 1      // fades in once the window has landed
-            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutQuad } }
+            opacity: badgeFade.value           // fades in once the window has landed
+            Spring { id: badgeFade; target: tile.ghosted ? 0 : 1; spec: Motion.spec("fade.normal"); epsilon: 0.005 }
             width: parent.width * 0.38; height: width
             anchors.right: parent.right; anchors.bottom: parent.bottom
             source: tile.iconSource
@@ -169,9 +177,9 @@ Item {
 
     // hover label: fades in and out
     Item {
-        opacity: mouse.containsMouse && !mouse.pressed && !tile.held && Shell.popup !== "ctx" ? 1 : 0
+        opacity: labelFade.value
         visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutQuad } }
+        Spring { id: labelFade; target: mouse.containsMouse && !mouse.pressed && !tile.held && Shell.popup !== "ctx" ? 1 : 0; spec: Motion.spec("fade.quick"); epsilon: 0.005 }
         anchors.horizontalCenter: parent.horizontalCenter
         y: parent.height - tile.sz - height - 12
         width: lbl.implicitWidth + 22

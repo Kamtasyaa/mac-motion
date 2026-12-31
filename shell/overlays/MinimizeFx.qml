@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.config
+import qs.motion
 import qs.services
 import qs.widgets
 
@@ -176,32 +177,46 @@ PanelWindow {
     onDragChanged: {
         if (!drag) return
         if (drag.mode === "settle") {
-            settleX.to = drag.x; settleY.to = drag.y
-            settleAnim.restart()
+            // lands with the speed of the hand
+            ghostX.target = drag.x; ghostY.target = drag.y
+            ghostX.from(ghostX.value, ghost.vx); ghostY.from(ghostY.value, ghost.vy)
+            if (!ghostX.running && !ghostY.running) Shell.dockGhostLanded()
         } else if (drag.mode === "drag") {
-            settleAnim.stop()
-            ghost.cx = drag.x; ghost.cy = drag.y
+            ghost.track(drag.x, drag.y)
             ghost.t = 0
         } else if (drag.mode === "poof" || drag.mode === "fade") {
-            settleAnim.stop()
-            ghost.cx = drag.x; ghost.cy = drag.y
-            goneAnim.duration = drag.mode === "poof" ? 420 : 160
+            ghostX.jump(drag.x); ghostY.jump(drag.y)
+            goneAnim.duration = 1000 * Motion.spec(drag.mode === "poof" ? "dock.poof" : "dock.fadeOut").duration
             goneAnim.restart()
         }
     }
     Item {
         id: ghost
         visible: win.drag !== null
-        property real cx: 0
-        property real cy: 0
+        readonly property real cx: ghostX.value
+        readonly property real cy: ghostY.value
+        property real vx: 0                  // the hand's speed, px/s, smoothed over ~40 ms
+        property real vy: 0
+        property real lastMove: 0
+        function track(x, y) {
+            const now = Date.now(), dt = (now - lastMove) / 1000
+            if (dt > 0.1) { vx = 0; vy = 0 }
+            else if (dt > 0) {
+                const k = 1 - Math.exp(-dt / 0.04)
+                vx += ((x - ghostX.value) / dt - vx) * k
+                vy += ((y - ghostY.value) / dt - vy) * k
+            }
+            if (dt > 0) lastMove = now
+            ghostX.jump(x); ghostY.jump(y)
+        }
+        function landed() {
+            if (win.drag && win.drag.mode === "settle" && !ghostX.running && !ghostY.running) Shell.dockGhostLanded()
+        }
+        Spring { id: ghostX; spec: Motion.spec("dock.drop"); epsilon: 0.3; onSettled: ghost.landed() }
+        Spring { id: ghostY; spec: Motion.spec("dock.drop"); epsilon: 0.3; onSettled: ghost.landed() }
         property real t: 0                   // poof / fade progress
         readonly property real size: win.drag ? win.drag.size : 48
         readonly property bool poof: !!win.drag && win.drag.mode === "poof"
-        ParallelAnimation {
-            id: settleAnim
-            NumberAnimation { id: settleX; target: ghost; property: "cx"; duration: 170; easing.type: Easing.OutCubic }
-            NumberAnimation { id: settleY; target: ghost; property: "cy"; duration: 170; easing.type: Easing.OutCubic }
-        }
         NumberAnimation {
             id: goneAnim; target: ghost; property: "t"; from: 0; to: 1
             easing.type: Easing.OutCubic
@@ -223,9 +238,9 @@ PanelWindow {
         }
         // "Remove" hint while the icon is far enough out of the Dock
         Item {
-            opacity: win.drag && win.drag.out && win.drag.mode === "drag" ? 1 : 0
+            opacity: removeFade.value
             visible: opacity > 0
-            Behavior on opacity { NumberAnimation { duration: 120 } }
+            Spring { id: removeFade; target: win.drag && win.drag.out && win.drag.mode === "drag" ? 1 : 0; spec: Motion.spec("fade.quick"); epsilon: 0.005 }
             x: ghost.cx - width / 2
             y: ghost.cy - ghost.size / 2 - height - 10
             width: rmLbl.implicitWidth + 22; height: 26

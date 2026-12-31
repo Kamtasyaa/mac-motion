@@ -39,6 +39,8 @@ ShellRoot {
         function onReloadFailed() { Quickshell.inhibitReloadPopup() }
     }
 
+    LazyLoader { active: !!Quickshell.env("MAC_MOTION_PROBE"); source: "motion/Probe.qml" }
+
     Ipc {}
     Globals {}
 }

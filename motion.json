@@ -1,0 +1,20 @@
+{
+    "_": "Every duration and spring of the desktop. response = seconds, damping = dampingFraction (1 = no overshoot). The values are ESTIMATES: no Mac recording has been measured yet.",
+    "dock": {
+        "magnify":  { "response": 0.24, "damping": 1.0 },
+        "reenter":  { "response": 0.16, "damping": 1.0 },
+        "gap":      { "response": 0.38, "damping": 1.0 },
+        "shift":    { "response": 0.30, "damping": 0.9 },
+        "hide":     { "response": 0.38, "damping": 1.0 },
+        "drop":     { "response": 0.28, "damping": 0.86 },
+        "pop":      { "response": 0.32, "damping": 0.5, "kick": 5.5 },
+        "bounce":   { "period": 0.62, "height": 0.5 },
+        "poof":     { "duration": 0.42 },
+        "fadeOut":  { "duration": 0.16 }
+    },
+    "fade": {
+        "quick":    { "response": 0.14, "damping": 1.0 },
+        "normal":   { "response": 0.22, "damping": 1.0 },
+        "slow":     { "response": 0.90, "damping": 1.0 }
+    }
+}
