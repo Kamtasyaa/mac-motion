@@ -13,3 +13,14 @@ for _, n in ipairs({ "desktop", "fx" }) do hl.layer_rule({ match = { namespace =
 local ok, err = pcall(dofile, ROOT .. "/orchard/hypr/mac-motion.lua")
 if not ok then print("mac-motion.lua: " .. tostring(err)) end
 MM_ERR = not ok and tostring(err) or nil
+-- the title bars and glass of the real desktop (their .so files are only read), as orchard sets them
+local P = os.getenv("HOME") .. "/.local/share/orchard/plugins/"
+if pcall(hl.plugin.load, P .. "hyprbars.so") and hl.plugin.hyprbars then
+    hl.config({ plugin = { hyprbars = { bar_height = 28, bar_color = "rgb(ececec)", ["col.text"] = "rgb(4d4d4d)", bar_text_size = 10,
+        bar_buttons_alignment = "left", bar_padding = 13, bar_button_padding = 8, bar_part_of_window = true,
+        bar_precedence_over_border = true, icon_on_hover = true, bar_blur = true } } })
+    hl.window_rule({ name = "bars-glass-apps", match = { class = "^kitty$" }, ["hyprbars:bar_color"] = "rgba(1e1e1ec7)" })
+    for _, c in ipairs({ "rgb(ff5f57)", "rgb(febc2e)", "rgb(28c840)" }) do
+        hl.plugin.hyprbars.add_button({ bg_color = c, fg_color = "rgba(00000099)", size = 12, icon = "", action = "true" })
+    end
+end

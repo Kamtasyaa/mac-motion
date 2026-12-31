@@ -9,6 +9,16 @@ TestCase {
     when: windowShown
     width: 100; height: 100; visible: true
 
+    // plugins/mac-motion/Spring.hpp must give the same numbers (tests/spring_vectors.cpp wrote them)
+    function test_same_as_plugin() {
+        const x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("spring-vectors.json"), false); x.send()
+        const rows = JSON.parse(x.responseText)
+        verify(rows.length > 100)
+        for (const [p, v, to, r, z, dt, p2, v2] of rows) {
+            const s = Solver.step(p, v, to, r, z, dt)
+            verify(Math.abs(s[0] - p2) < 1e-9 && Math.abs(s[1] - v2) < 1e-7, [p, v, to, r, z, dt, s, p2, v2].join(" "))
+        }
+    }
     function run(z, r, hz, secs, x, v, to) {
         let s = [x, v]
         for (let i = 0; i < Math.round(secs * hz); i++) s = Solver.step(s[0], s[1], to, r, z, 1 / hz)
