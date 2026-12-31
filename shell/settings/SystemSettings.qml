@@ -568,7 +568,7 @@ FloatingWindow {
             spacing: 18
             readonly property string wpDir: Settings.dataDir + "/wallpapers"
             FolderListModel { id: wps; folder: "file://" + parent.wpDir; nameFilters: ["*.jpg", "*.jpeg", "*.png", "*.webp"]; showDirs: false }
-            FolderListModel { id: pics; folder: "file://" + Settings.home + "/Pictures/Wallpapers"; nameFilters: ["*.jpg", "*.jpeg", "*.png", "*.webp"]; showDirs: false }
+            FolderListModel { id: pics; folder: "file://" + Settings.picturesDir + "/Wallpapers"; nameFilters: ["*.jpg", "*.jpeg", "*.png", "*.webp"]; showDirs: false }
             SGroup {
                 SRow {
                     label: Settings.s.wallpaper ? Settings.s.wallpaper.split("/").pop() : "Tahoe"
@@ -616,7 +616,7 @@ FloatingWindow {
                     }
                 }
             }
-            Text { width: parent.width; wrapMode: Text.Wrap; text: "Add your own pictures to ~/Pictures/Wallpapers."; font.family: Theme.font; font.pixelSize: 11; color: Theme.textSecondary }
+            Text { width: parent.width; wrapMode: Text.Wrap; text: "Add your own pictures to " + Settings.picturesDir.replace(Settings.home, "~") + "/Wallpapers."; font.family: Theme.font; font.pixelSize: 11; color: Theme.textSecondary }
         }
     }
 
@@ -694,8 +694,8 @@ FloatingWindow {
             SGroup {
                 title: "Screenshots"
                 SRow { label: "Show floating thumbnail"; MacSwitch { checked: Settings.s.screenshotThumbnail; onToggled: v => Settings.s.screenshotThumbnail = v } }
-                SRow { label: "Save to"; sub: Settings.s.screenshotDir || "~/Desktop"; last: true
-                    SPopup { options: [{ text: "Desktop", value: "" }, { text: "Pictures", value: Settings.home + "/Pictures/Screenshots" }]; value: Settings.s.screenshotDir; onPicked: v => Settings.s.screenshotDir = v } }
+                SRow { label: "Save to"; sub: Settings.s.screenshotDir || Settings.desktopDir.replace(Settings.home, "~"); last: true
+                    SPopup { options: [{ text: "Desktop", value: "" }, { text: "Pictures", value: Settings.picturesDir + "/Screenshots" }]; value: Settings.s.screenshotDir; onPicked: v => Settings.s.screenshotDir = v } }
             }
         }
     }

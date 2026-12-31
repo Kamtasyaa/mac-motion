@@ -10,7 +10,7 @@ import qs.motion
 import qs.services
 import qs.widgets
 
-// Wallpaper + desktop: the Tahoe day/night wallpaper, files on ~/Desktop as icons (grid from the
+// Wallpaper + desktop: the Tahoe day/night wallpaper, files on the desktop as icons (grid from the
 // right edge, freely arranged and remembered), rubber-band selection, Delete → Bin, right-click menus.
 PanelWindow {
     id: desk
@@ -91,9 +91,13 @@ PanelWindow {
 
 
     // ---- desktop icons --------------------------------------------------------------------
+    // A folder that isn't there makes the model list the one the shell was started from (the home folder,
+    // Move to Bin included): then there are no icons instead.
+    readonly property string folderUrl: "file://" + Settings.desktopDir.split("/").map(encodeURIComponent).join("/")
+    readonly property bool folderThere: { files.status; return files.count === 0 || String(files.get(0, "filePath")).startsWith(Settings.desktopDir + "/") }
     FolderListModel {
         id: files
-        folder: "file://" + Settings.home + "/Desktop"
+        folder: desk.folderUrl
         showDirsFirst: true
         showHidden: false
         sortField: FolderListModel.Name
@@ -179,7 +183,7 @@ PanelWindow {
     function addSel(path) { const s = Object.assign({}, selection); s[path] = true; selection = s }
     function toggleSel(path) { const s = Object.assign({}, selection); if (s[path]) delete s[path]; else s[path] = true; selection = s }
     function clearSel() { if (selCount) selection = {} }
-    function selectAll() { const s = {}; for (let i = 0; i < files.count; i++) s[files.get(i, "filePath")] = true; selection = s }
+    function selectAll() { const s = {}; if (folderThere) for (let i = 0; i < files.count; i++) s[files.get(i, "filePath")] = true; selection = s }
     function selectedPaths() {
         const out = []
         for (let i = 0; i < files.count; i++) { const f = files.get(i, "filePath"); if (selection[f]) out.push(f) }
@@ -361,7 +365,7 @@ PanelWindow {
             if (ev.button === Qt.RightButton) {
                 desk.clearSel()
                 Shell.contextMenu(desk.modelData, ev.x, ev.y, [
-                    { text: "New Folder", action: () => Quickshell.execDetached(["sh", "-c", "d=\"$HOME/Desktop/untitled folder\"; n=\"$d\"; i=2; while [ -e \"$n\" ]; do n=\"$d $i\"; i=$((i+1)); done; mkdir -p \"$n\""]) },
+                    { text: "New Folder", action: () => Quickshell.execDetached(["sh", "-c", "d=\"$1/untitled folder\"; n=\"$d\"; i=2; while [ -e \"$n\" ]; do n=\"$d $i\"; i=$((i+1)); done; mkdir -p \"$n\"", "sh", Settings.desktopDir]) },
                     { sep: true },
                     { text: "Get Info", enabled: false },
                     { text: "Change Wallpaper…", action: () => Shell.openSettings("wallpaper") },
@@ -400,7 +404,7 @@ PanelWindow {
 
         Repeater {
             id: icons
-            model: files
+            model: desk.folderThere ? files : null
             Item {
                 id: ic
                 required property int index
@@ -521,7 +525,7 @@ PanelWindow {
                                 { text: "Rename", enabled: false },
                                 { text: n > 1 ? "Copy " + n + " Items" : "Copy", action: () => Quickshell.execDetached(["sh", "-c", "for f; do printf 'file://%s\\r\\n' \"$f\"; done | wl-copy -t text/uri-list", "sh"].concat(desk.selectedPaths())) },
                                 { sep: true },
-                                { text: "Show in Finder", action: () => Apps.openFinder(Settings.home + "/Desktop") }
+                                { text: "Show in Finder", action: () => Apps.openFinder(Settings.desktopDir) }
                             ])
                             return
                         }

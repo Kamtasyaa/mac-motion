@@ -539,9 +539,9 @@ PanelWindow {
                 slotTarget: dock.slotOf(dock.liveItems + dock.liveMins)
                 held: dock.dragIndex >= 0
                 amount: dock.magAmount
-                onActivated: Apps.openFinder(Settings.home + "/Downloads")
+                onActivated: Apps.openFinder(Settings.downloadDir)
                 onContext: (x, y) => dock.ctx(x, y, [
-                    { text: "Open “Downloads”", action: () => Apps.openFinder(Settings.home + "/Downloads") },
+                    { text: "Open “Downloads”", action: () => Apps.openFinder(Settings.downloadDir) },
                     { sep: true },
                     { text: "Remove from Dock", enabled: false }])
             }

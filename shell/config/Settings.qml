@@ -18,6 +18,17 @@ Singleton {
     property string fullName: userName
     property bool loaded: false
 
+    // the user's own folders by their real names (~/Masaüstü, ~/Schreibtisch …), as xdg-user-dirs has them
+    readonly property string desktopDir: userDir("DESKTOP", "Desktop")
+    readonly property string downloadDir: userDir("DOWNLOAD", "Downloads")
+    readonly property string picturesDir: userDir("PICTURES", "Pictures")
+    FileView { id: dirs; path: (Quickshell.env("XDG_CONFIG_HOME") || root.home + "/.config") + "/user-dirs.dirs"; blockLoading: true; printErrors: false }
+    function userDir(key, name) {
+        const m = (dirs.text() || "").match(new RegExp("^XDG_" + key + "_DIR=\"(.*)\"", "m"))
+        const d = m ? m[1].replace(/^\$HOME/, home).replace(/\/+$/, "") : ""
+        return d.startsWith("/") && d !== home ? d : home + "/" + name
+    }
+
     function save() { file.writeAdapter() }
 
     FileView {
@@ -80,7 +91,7 @@ Singleton {
             property bool doNotDisturb: false
             property bool hideChatWhenSharing: true   // no Discord banners while the screen is shared
             // Screenshots
-            property string screenshotDir: ""       // empty = ~/Desktop
+            property string screenshotDir: ""       // empty = the desktop folder
             property bool screenshotThumbnail: true
             // Spotlight
             property list<string> recentApps: []
