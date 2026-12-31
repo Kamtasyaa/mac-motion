@@ -19,7 +19,7 @@ OTHER = {  # besides minimize and restore
 out = f"{ROOT}/build/film"; os.makedirs(out, exist_ok=True); raw = f"{out}/{what}.raw"
 hc("macmotion", "film", str(x), str(y), str(w), str(h)); time.sleep(0.1)
 if what in OTHER: OTHER[what]()
-else: subprocess.run([ROOT + "/tests/nested/ipc.sh", "window", what, kitties[0]], timeout=5)
+else: subprocess.run([ROOT + "/tests/nested/ipc.sh", "window", what, os.environ.get("ADDR", kitties[0])], timeout=5)
 time.sleep(secs)
 n = int(hc("macmotion", "film", "stop", raw))
 f = np.fromfile(raw, np.uint8).reshape(n, h, w, 4)[..., :3].astype(np.int16); os.remove(raw)
