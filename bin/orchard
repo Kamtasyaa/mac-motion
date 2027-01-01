@@ -339,9 +339,7 @@ INI
     rm -f "$c/gtk-3.0/gtk.css"
     printf '/* orchard: no overrides, MacTahoe draws everything */\n' > "$c/gtk-3.0/gtk.css"
     rm -rf "$c/gtk-4.0/gtk.css" "$c/gtk-4.0/gtk-dark.css" "$c/gtk-4.0/assets"
-    ln -sfn "$t/MacTahoe-Light/gtk-4.0/gtk.css" "$c/gtk-4.0/gtk.css"
-    ln -sfn "$t/MacTahoe-Light/gtk-4.0/gtk-dark.css" "$c/gtk-4.0/gtk-dark.css"
-    ln -sfn "$t/MacTahoe-Light/gtk-4.0/assets" "$c/gtk-4.0/assets"
+    gtk4_css "$t/MacTahoe-Light/gtk-4.0"
     if command -v gsettings >/dev/null; then
         gsettings set org.gnome.desktop.interface cursor-theme macOS
         gsettings set org.gnome.desktop.interface cursor-size 24
@@ -367,6 +365,21 @@ INI
     appearance "$(cat "$STATE/appearance" 2>/dev/null || echo light)"
 }
 
+# GTK 4 / libadwaita apps read ~/.config/gtk-4.0/gtk.css. A link straight to the theme's file loses the
+# window buttons: their pictures (windows-assets/) are looked for next to the link. So the links lead to
+# two small files that import the theme from where it is, then our corrections. The names in gtk-4.0 stay
+# the ones rice saves and puts back.
+gtk4_css() { # the theme's gtk-4.0 folder
+    local g4="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0" d="$STATE/gtk-4.0" f
+    mkdir -p "$d" "$g4"
+    for f in gtk.css gtk-dark.css; do
+        printf '/* written by orchard */\n@import url("file://%s");\n@import url("file://%s");\n' "$1/$f" "$REPO/looks/gtk/fixes.css" > "$d/$f.new"
+        mv -f "$d/$f.new" "$d/$f"
+        ln -sfn "$d/$f" "$g4/$f"
+    done
+    ln -sfn "$1/assets" "$g4/assets"
+}
+
 # Light/Dark everywhere outside the shell (the shell calls this when its appearance changes).
 appearance() {
     local mode="$1" scheme gtk icons border
@@ -382,7 +395,7 @@ appearance() {
     fi
     local g4="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0" t="${XDG_DATA_HOME:-$HOME/.local/share}/themes/$gtk/gtk-4.0"
     if [[ -d "$t" && -L "$g4/gtk.css" ]]; then
-        ln -sfn "$t/gtk.css" "$g4/gtk.css"; ln -sfn "$t/gtk-dark.css" "$g4/gtk-dark.css"; ln -sfn "$t/assets" "$g4/assets"
+        gtk4_css "$t"
     fi
     for f in "${XDG_CONFIG_HOME:-$HOME/.config}"/gtk-{3,4}.0/settings.ini; do
         [[ -f "$f" ]] && grep -q orchard "$f" && sed -i "s/^gtk-theme-name=.*/gtk-theme-name=$gtk/; s/^gtk-icon-theme-name=.*/gtk-icon-theme-name=$icons/; s/^gtk-application-prefer-dark-theme=.*/gtk-application-prefer-dark-theme=$([[ $mode == dark ]] && echo true || echo false)/" "$f"
