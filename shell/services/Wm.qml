@@ -77,6 +77,9 @@ Singleton {
                 const [addr, on] = String(ev.data).split(",")
                 if (on === "1" && addr) root.minimize({ address: addr.startsWith("0x") ? addr : "0x" + addr })
             }
+            // an app asks for the focus: its notification was clicked, a link opened in it
+            if (n === "urgent" && ev.data) root.summon(String(ev.data).startsWith("0x") ? ev.data : "0x" + ev.data)
+            if (n === "activespecial") root.specialShown(String(ev.data).split(",")[0])
             if (["openwindow", "closewindow", "movewindowv2", "windowtitlev2", "changefloatingmode",
                  "fullscreen", "activewindowv2", "workspacev2", "createworkspacev2", "destroyworkspacev2",
                  "activespecial", "minimized", "pin", "focusedmonv2"].includes(n))
@@ -122,6 +125,27 @@ Singleton {
             dispatch("hl.dsp.window.move({ workspace = " + q(focusedWorkspace) + ", window = " + sel(c.address) + " })")
         dispatch("hl.dsp.focus({ window = " + sel(c.address) + " })")
         dispatch("hl.dsp.window.bring_to_top()")   // 0.57: no arguments, acts on the focused window
+    }
+    // A window in the Dock or of a hidden app is wanted: back with it, as if it had been clicked there.
+    function summon(address) { withFresh({ address: address }, c => unpark(c)) }
+    function unpark(c) {
+        if (!c.workspace || !isMinimized(c) && !isHidden(c)) return
+        if (isHidden(c)) for (const w of windowsOf(c["class"])) if (isHidden(w) && w.address !== c.address)
+            dispatch("hl.dsp.window.move({ workspace = " + q(focusedWorkspace) + ", window = " + sel(w.address) + ", follow = false })")
+        focusWindow(c)
+    }
+    // Those workspaces are never to be seen. Something focused a window there all the same and Hyprland
+    // opened it: the window looks open but is still parked. Close it again and bring the window back.
+    property string special: ""
+    function specialShown(name) {
+        special = name
+        if (name !== minimizedWs && name !== hiddenWs) return
+        withFresh({ address: "" }, () => {
+            if (special !== name) return
+            const c = clients.filter(w => w.workspace.name === name).sort((a, b) => a.focusHistoryID - b.focusHistoryID)[0]
+            dispatch("hl.dsp.workspace.toggle_special(" + q(name.slice(8)) + ")")
+            if (c) unpark(c)
+        })
     }
     // Clicking an app in the Dock / switcher: unhide its windows, then bring the newest forward.
     function activateApp(cls) {

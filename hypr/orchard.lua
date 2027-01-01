@@ -482,6 +482,12 @@ if exists(PLUGIN_DIR .. "hyprbars.so") and pcall(hl.plugin.load, PLUGIN_DIR .. "
         hl.window_rule({ name = "bars-off-host", ["hyprbars:no_bar"] = true, match = { class = host.no_title_bar } })
     end
 end
+-- A window in the Dock, or of a hidden app, that asks for the focus (its notification was clicked):
+-- Hyprland would open the workspace it is parked on, over everything. The shell brings it back instead
+-- (Wm.qml, summon).
+for _, parked in ipairs({ "minimized", "hidden" }) do
+    hl.window_rule({ name = "parked-" .. parked, match = { workspace = "special:orchard-" .. parked }, focus_on_activate = false })
+end
 hl.window_rule({ name = "idle-fullscreen", match = { class = ".*" }, idle_inhibit = "fullscreen" })
 hl.window_rule({
     name = "pip", match = { title = "^(Picture-in-Picture|Picture in picture)$" },
