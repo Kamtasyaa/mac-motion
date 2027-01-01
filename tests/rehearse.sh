@@ -12,6 +12,8 @@ ln -s "$A/.local/opt/orchard/hypr/hook.lua" "$A/.local/share/rice/hook.lua"
 sed -e "s|=$HOME/.local/opt/orchard/|=$A/.local/opt/orchard/|" -e "s|=$HOME/.local/opt/mac-motion/|=$A/.local/opt/orchard/|" ~/.local/share/rice/orchard.rice >"$A/.local/share/rice/orchard.rice"
 ! grep -q "=$HOME/.local/" "$A/.local/share/rice/orchard.rice" || { echo "the rehearsal still points at the real install" >&2; exit 1; }
 echo orchard >"$A/.local/state/rice/active"
+# `orchard appearance` recolours every kitty listening in /tmp, the real terminals too: not from here
+printf '#!/bin/sh\n[ "$1" = "@" ] && exit 0\nexec /usr/bin/kitty "$@"\n' >"$A/.local/bin/kitty"; chmod +x "$A/.local/bin/kitty"
 cp ~/.config/user-dirs.dirs "$A/.config/"; mkdir -p "$A/Masaüstü/Klasör" "$A/İndirilenler"; touch "$A/Masaüstü/"{bir.txt,iki.pdf,üç.md}
 cp ~/.config/orchard/{host.lua,cila.lua,settings.json} "$A/.config/orchard/"
 [ ! -e ~/.config/orchard/glass-plugin ] || cp ~/.config/orchard/glass-plugin "$A/.config/orchard/"
