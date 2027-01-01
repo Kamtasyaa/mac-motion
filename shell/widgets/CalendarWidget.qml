@@ -32,7 +32,7 @@ Popover {
                     width: (root.width - 24) / 7; height: 14
                     horizontalAlignment: Text.AlignHCenter
                     text: modelData
-                    font.family: Theme.font; font.pixelSize: 8; font.weight: Font.Bold
+                    font.family: Theme.font; font.pixelSize: 10; font.weight: Font.Bold
                     color: Theme.textSecondary
                 }
             }
@@ -54,7 +54,7 @@ Popover {
                     Text {
                         anchors.centerIn: parent
                         text: parent.inMonth ? parent.day : ""
-                        font.family: Theme.font; font.pixelSize: 9; font.weight: Font.DemiBold
+                        font.family: Theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
                         color: parent.today ? "white" : (index % 7 >= 5 ? Theme.textSecondary : Theme.text)
                     }
                 }

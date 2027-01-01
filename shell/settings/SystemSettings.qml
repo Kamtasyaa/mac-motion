@@ -451,6 +451,10 @@ FloatingWindow {
                 }
                 SRow { label: "Reduce transparency"
                     MacSwitch { checked: Settings.s.reduceTransparency; onToggled: v => Settings.s.reduceTransparency = v } }
+                SRow { label: "Increase contrast"; sub: "Stronger text and outlines, solid panels"
+                    MacSwitch { checked: Settings.s.increaseContrast; onToggled: v => Settings.s.increaseContrast = v } }
+                SRow { label: "Reduce motion"; sub: "Nothing bounces, grows or flies; the genie becomes a simple scale"
+                    MacSwitch { checked: Settings.s.reduceMotion; onToggled: v => Settings.s.reduceMotion = v } }
                 // hyprglass: real refraction behind the glass (a compositor plugin, built on first use)
                 SRow { label: "Liquid Glass refraction"; last: true
                     MacSwitch {

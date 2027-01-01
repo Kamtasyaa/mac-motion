@@ -4,6 +4,17 @@ All notable changes to this project are listed here ([Keep a Changelog](https://
 
 ## [Unreleased]
 
+- Fixed: Mission Control flashed the app's icon over the windows as it opened, and as it closed after a
+  quick swipe down; a hard flick no longer shrinks the windows a fifth too much and back.
+- Mission Control: title bars fly along with their windows, the Spaces bar shows real pictures of the
+  windows, and what the pointer is on answers softly.
+- Quick Look on the desktop: Space (or right-click) shows pictures, PDFs, films and texts; the arrows go
+  on to the next file, Return opens it. Return on an icon renames it. Sort By Kind and Date Modified work.
+- App shortcuts on the desktop show the app's name and icon (only files that may be run).
+- After Apple's Human Interface Guidelines: new Increase contrast and Reduce motion (System Settings →
+  Appearance), text that reads at 4.5 to 1 in light mode too, nothing smaller than 10 pt, right-click
+  menus without dimmed items, no "Reopen windows" box that did nothing, denser glass behind Settings.
+- The volume and brightness panel slides in and out; buttons and switches answer to the pointer.
 - Fixed: "Switch to …" in the Apple menu stopped half-way (your own desktop came up without its
   bar and `rice` still said orchard). The shell ran `rice` itself, and stopping
   orchard-session.target killed it along with the shell; it runs from Hyprland now.

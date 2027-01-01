@@ -22,7 +22,7 @@ PanelWindow {
     WlrLayershell.namespace: "orchard-desktop"
     // keyboard only while icons are selected, and only after a click on the desktop (on-demand):
     // Delete / Esc / Ctrl+A. Never takes focus from apps on its own.
-    WlrLayershell.keyboardFocus: desk.selCount > 0 && Settings.s.desktopIcons ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: Shell.quickLook && Shell.quickLook.screen === modelData || desk.renaming ? WlrKeyboardFocus.Exclusive : desk.selCount > 0 && Settings.s.desktopIcons ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     color: "black"
 
     readonly property string wpDir: Settings.dataDir + "/wallpapers/"
@@ -69,7 +69,7 @@ PanelWindow {
         if (target.source == wallpaper && target.status === Image.Ready) { flip = !flip; sampler.go() }
         else target.source = wallpaper
     }
-    Component.onCompleted: { imgA.source = wallpaper; sampler.go() }
+    Component.onCompleted: { if (Shell.mainScreen === modelData) Shell.probed["desktop"] = desk; imgA.source = wallpaper; sampler.go() }
     Connections {
         target: imgA
         function onStatusChanged() { if (imgA.status === Image.Ready && imgA.source == desk.wallpaper) { desk.flip = false; sampler.go() } }
@@ -130,6 +130,24 @@ PanelWindow {
             desktop: "application-x-executable", iso: "application-x-cd-image", deb: "package-x-generic"
         }
         return Quickshell.iconPath(map[ext] || "text-x-generic", true)
+    }
+    // app shortcuts (.desktop) by path. Only files that may be run, or any download could dress up as something
+    // else. All read at once and kept by path: the icons hand their rows on to other files
+    property var apps: ({})
+    Timer { id: appScan; interval: 60; onTriggered: if (appReader.running) restart(); else appReader.running = true }
+    Process {
+        id: appReader
+        command: ["sh", "-c", "for f in \"$1\"/*.desktop; do [ -f \"$f\" ] && [ -x \"$f\" ] && { printf '\\036%s\\n' \"$f\"; sed -n '/^\\[Desktop Entry\\]/,/^\\[Desktop A/p' \"$f\"; }; done; true", "sh", Settings.desktopDir]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const out = {}
+                for (const part of text.split("\x1e").slice(1)) {
+                    const g = k => { const m = part.match(new RegExp("^" + k + "=(.*)$", "m")); return m ? m[1].trim() : "" }
+                    if (g("Name") && g("Type") === "Application") out[part.slice(0, part.indexOf("\n"))] = { name: g("Name"), icon: g("Icon") }
+                }
+                desk.apps = out
+            }
+        }
     }
     function isImage(name) { return /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(name) }
 
@@ -343,7 +361,106 @@ PanelWindow {
         interval: 2500
         onTriggered: { for (let i = 0; i < icons.count; i++) { const it = icons.itemAt(i); if (it) it.unfly() } }
     }
-    function openSelected() { for (const f of selectedPaths()) Quickshell.execDetached(["xdg-open", f]) }
+    function openSelected() {
+        for (let i = 0; i < icons.count; i++) { const it = icons.itemAt(i); if (it && it.sel) Apps.openFile(it.filePath, it.isApp) }
+    }
+    function iconOf(path) {
+        for (let i = 0; i < icons.count; i++) { const it = icons.itemAt(i); if (it && it.filePath === path) return it }
+        return null
+    }
+
+    // ---- Quick Look, renaming, arrows -----------------------------------------------------------
+    function toggleLook() {
+        if (Shell.quickLook) { Shell.quickLook = null; return }
+        const f = selectedPaths()
+        if (f.length) look(iconOf(f[0]))
+    }
+    function look(it) {
+        if (!it) return
+        Shell.quickLook = { screen: modelData, path: it.filePath, name: it.fileName, title: it.title, icon: String(it.icon),
+                            isDir: it.fileIsDir, isApp: it.isApp, x: it.x + it.width / 2, y: it.y + 36 }
+    }
+    property string renaming: ""         // path of the file whose name is being typed
+    function rename() {
+        const f = selectedPaths(), it = f.length === 1 ? iconOf(f[0]) : null
+        if (it && !it.isApp) renaming = f[0]      // a shortcut shows its app's name, not the file's
+    }
+    function renameTo(path, name) {
+        renaming = ""
+        const old = path.split("/").pop()
+        name = name.trim()
+        if (!name || name === old || name === "." || name === ".." || name.includes("/")) return
+        if (files.indexOf("file://" + path.slice(0, -old.length) + name) >= 0) return       // never over another file
+        const p = {}, L = layout
+        for (const n in L) p[n === old ? name : n] = L[n]     // it keeps its place
+        renamed = { from: path, slots: p, to: path.slice(0, -old.length) + name }
+        mover.command = ["mv", "-nT", "--", path, renamed.to]
+        mover.running = true
+    }
+    property var renamed: null
+    Process {
+        id: mover
+        onExited: code => { if (code === 0) { desk.positions = desk.renamed.slots; afterMove.restart() } }
+    }
+    Timer { id: afterMove; interval: 250; onTriggered: { desk.savePositions(desk.positions); if (desk.iconOf(desk.renamed.to)) desk.selectOnly(desk.renamed.to) } }
+    // the nearest icon that way; the first one when nothing is selected
+    function step(dc, dr) {
+        const f = selectedPaths(), from = f.length ? iconOf(f[0]) : null
+        let best = null, bestD = Infinity
+        for (let i = 0; i < icons.count; i++) {
+            const it = icons.itemAt(i)
+            if (!it || it === from) continue
+            const c = it.slot[0] - (from ? from.slot[0] : 0), r = it.slot[1] - (from ? from.slot[1] : 0)
+            if (from && (dc ? c * dc <= 0 : r * dr <= 0)) continue
+            const d = from ? Math.abs(dc ? c : r) + 3 * Math.abs(dc ? r : c) : c * 1000 + r
+            if (d < bestD) { bestD = d; best = it }
+        }
+        if (!best) return
+        selectOnly(best.filePath)
+        if (Shell.quickLook) look(best)
+    }
+    // Sort By: every icon gets a new place, in that order
+    function sortBy(key) {
+        const l = []
+        for (let i = 0; i < files.count; i++)
+            l.push({ n: files.get(i, "fileName"), d: files.get(i, "fileIsDir") ? 0 : 1, k: String(files.get(i, "fileSuffix")).toLowerCase(), t: files.get(i, "fileModified").getTime() })
+        const name = (a, b) => a.n.localeCompare(b.n)
+        l.sort(key === "date" ? (a, b) => b.t - a.t || name(a, b) : (a, b) => a.d - b.d || a.k.localeCompare(b.k) || name(a, b))
+        const p = {}
+        l.forEach((f, i) => p[f.n] = [Math.floor(i / rows), i % rows])
+        animOn = true; dropOk = true; animOff.restart()
+        savePositions(p)
+    }
+
+    // ---- right-click menus: only what can be done (context-menus.md: hide what can't, don't dim it) -------
+    function deskMenu() {
+        return [
+            { text: "New Folder", action: () => Quickshell.execDetached(["sh", "-c", "d=\"$1/untitled folder\"; n=\"$d\"; i=2; while [ -e \"$n\" ]; do n=\"$d $i\"; i=$((i+1)); done; mkdir -p \"$n\"", "sh", Settings.desktopDir]) },
+            { sep: true },
+            { text: "Change Wallpaper…", action: () => Shell.openSettings("wallpaper") },
+            { text: "Sort By", submenu: [
+                { text: "Name", action: () => desk.cleanUp() },
+                { text: "Kind", action: () => desk.sortBy("kind") },
+                { text: "Date Modified", action: () => desk.sortBy("date") }] },
+            { sep: true },
+            { text: "Open in Terminal", action: () => Apps.openTerminal() }
+        ]
+    }
+    function iconMenu(ic) {
+        const n = selCount
+        return [
+            { text: "Open", action: () => desk.openSelected() },
+            { text: "Quick Look", action: () => desk.look(ic) },
+            { sep: true },
+        ].concat(n === 1 && !ic.isApp ? [{ text: "Rename", action: () => desk.rename() }] : [], [
+            { text: n > 1 ? "Copy " + n + " Items" : "Copy", action: () => Quickshell.execDetached(["sh", "-c", "for f; do printf 'file://%s\\r\\n' \"$f\"; done | wl-copy -t text/uri-list", "sh"].concat(desk.selectedPaths())) },
+            { sep: true },
+            { text: "Show in Finder", action: () => Apps.openFinder(Settings.desktopDir) },
+            { sep: true },
+            { text: "Move to Bin", action: () => desk.binSelected() }
+        ])
+    }
+    function probeMenu(name) { const it = name ? iconOf(Settings.desktopDir + "/" + name) : null; if (it) selectOnly(it.filePath); Shell.contextMenu(modelData, 900, 300, it ? iconMenu(it) : deskMenu()) }
 
     // ---- keyboard (only reaches us while the layer has on-demand focus) ------------------------
     Item {
@@ -351,9 +468,16 @@ PanelWindow {
         focus: true
         Keys.onPressed: ev => {
             const ctrl = (ev.modifiers & Qt.ControlModifier) !== 0
-            if (ev.key === Qt.Key_Escape) { if (desk.dragging) desk.cancelDrag(); else desk.clearSel(); ev.accepted = true }
+            if (ev.key === Qt.Key_Escape) { if (desk.dragging) desk.cancelDrag(); else if (Shell.quickLook) Shell.quickLook = null; else desk.clearSel(); ev.accepted = true }
             else if (ev.key === Qt.Key_Delete || (ctrl && ev.key === Qt.Key_Backspace)) { desk.binSelected(); ev.accepted = true }
             else if (ctrl && ev.key === Qt.Key_A) { desk.selectAll(); ev.accepted = true }
+            else if (ev.key === Qt.Key_Space) { desk.toggleLook(); ev.accepted = true }
+            else if (ctrl && (ev.key === Qt.Key_O || ev.key === Qt.Key_Down)) { Shell.quickLook = null; desk.openSelected(); ev.accepted = true }
+            else if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) { if (Shell.quickLook) { Shell.quickLook = null; desk.openSelected() } else desk.rename(); ev.accepted = true }
+            else if (ev.key === Qt.Key_Left) { desk.step(1, 0); ev.accepted = true }
+            else if (ev.key === Qt.Key_Right) { desk.step(-1, 0); ev.accepted = true }
+            else if (ev.key === Qt.Key_Up) { desk.step(0, -1); ev.accepted = true }
+            else if (ev.key === Qt.Key_Down) { desk.step(0, 1); ev.accepted = true }
         }
     }
 
@@ -382,22 +506,10 @@ PanelWindow {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onPressed: ev => {
             Shell.closePopup()
+            desk.renameCommit()
             if (ev.button === Qt.RightButton) {
                 desk.clearSel()
-                Shell.contextMenu(desk.modelData, ev.x, ev.y, [
-                    { text: "New Folder", action: () => Quickshell.execDetached(["sh", "-c", "d=\"$1/untitled folder\"; n=\"$d\"; i=2; while [ -e \"$n\" ]; do n=\"$d $i\"; i=$((i+1)); done; mkdir -p \"$n\"", "sh", Settings.desktopDir]) },
-                    { sep: true },
-                    { text: "Get Info", enabled: false },
-                    { text: "Change Wallpaper…", action: () => Shell.openSettings("wallpaper") },
-                    { text: "Edit Widgets…", enabled: false },
-                    { sep: true },
-                    { text: "Use Stacks", enabled: false },
-                    { text: "Sort By", submenu: [{ text: "Name", checked: true, action: () => desk.cleanUp() }, { text: "Kind", enabled: false }, { text: "Date Modified", enabled: false }] },
-                    { text: "Clean Up", enabled: false },
-                    { text: "Show View Options", enabled: false },
-                    { sep: true },
-                    { text: "Open in Terminal", action: () => Apps.openTerminal() }
-                ])
+                Shell.contextMenu(desk.modelData, ev.x, ev.y, desk.deskMenu())
                 return
             }
             const add = (ev.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) !== 0
@@ -435,6 +547,13 @@ PanelWindow {
                 readonly property bool sel: desk.selection[filePath] === true
                 readonly property var slot: desk.layout[fileName] || [Math.floor(index / desk.rows), index % desk.rows]
                 readonly property bool lifted: desk.dragging && sel
+                // an app's shortcut shows the app: its name and its icon
+                readonly property var app: desk.apps[filePath] ?? null
+                readonly property bool isApp: !!app
+                readonly property string title: app ? app.name : fileName
+                readonly property url icon: app ? Apps.icon(app.icon) : desk.iconFor(fileName, fileIsDir)
+                onFilePathChanged: if (fileName.endsWith(".desktop")) appScan.restart()
+                Component.onCompleted: if (fileName.endsWith(".desktop")) appScan.restart()
                 x: xs.value
                 y: ys.value
                 Spring { id: xs; target: desk.slotX(ic.slot[0]) + (ic.lifted ? desk.dragDx : 0); animate: desk.animOn && !ic.lifted; spec: Motion.spec(desk.dropOk ? "desktop.drop" : "desktop.back"); epsilon: 0.2 }
@@ -489,6 +608,7 @@ PanelWindow {
                         visible: ic.sel
                     }
                     Image {
+                        id: pic
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: 6; width: 60; height: 60
                         fillMode: Image.PreserveAspectFit
@@ -498,7 +618,8 @@ PanelWindow {
                         // after 0.3, 0.6 … 9.6 s, meanwhile and if it never works a plain file icon
                         property int tries: 0
                         property bool broken: false
-                        source: desk.isImage(ic.fileName) && !ic.fileIsDir && !broken ? "file://" + ic.filePath : desk.iconFor(ic.fileName, ic.fileIsDir)
+                        Connections { target: ic; function onFilePathChanged() { again.stop(); pic.tries = 0; pic.broken = false } }
+                        source: desk.isImage(ic.fileName) && !ic.fileIsDir && !broken ? "file://" + ic.filePath.split("/").map(encodeURIComponent).join("/") : ic.icon
                         onStatusChanged: if (status === Image.Error && !broken) { broken = true; if (tries < 6) again.restart() }
                         Timer { id: again; interval: 300 * Math.pow(2, parent.tries); onTriggered: { parent.tries++; parent.broken = false } }
                     }
@@ -513,9 +634,10 @@ PanelWindow {
                             id: label
                             anchors.centerIn: parent
                             width: Math.min(88, implicitWidth)
-                            text: ic.fileName
+                            visible: desk.renaming !== ic.filePath
+                            text: ic.title
                             horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WrapAnywhere
+                            wrapMode: Text.Wrap
                             maximumLineCount: 2
                             elide: Text.ElideMiddle
                             font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Medium
@@ -526,6 +648,37 @@ PanelWindow {
                     }
                 }
 
+                // the name, being typed: Return keeps it, Esc forgets it, a click elsewhere keeps it too
+                Loader {
+                    active: desk.renaming === ic.filePath
+                    z: 2
+                    anchors.horizontalCenter: parent.horizontalCenter; y: 71
+                    sourceComponent: Rectangle {
+                        width: Math.max(60, Math.min(220, field.implicitWidth + 12)); height: 20
+                        radius: 4
+                        color: Theme.dark ? "#1e1e1e" : "white"
+                        border.width: 2; border.color: Theme.accent
+                        TextInput {
+                            id: field
+                            anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6
+                            verticalAlignment: TextInput.AlignVCenter
+                            clip: true
+                            text: ic.fileName
+                            font.family: Theme.font; font.pixelSize: 12
+                            color: Theme.text; selectionColor: Theme.accent; selectedTextColor: "white"
+                            Component.onCompleted: {
+                                forceActiveFocus()
+                                const dot = ic.fileName.lastIndexOf(".")
+                                if (dot > 0 && !ic.fileIsDir) select(0, dot); else selectAll()
+                            }
+                            Keys.onPressed: ev => {
+                                if (ev.key === Qt.Key_Escape) { desk.renaming = ""; keys.forceActiveFocus(); ev.accepted = true }
+                                else if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) { const t = text; keys.forceActiveFocus(); desk.renameTo(ic.filePath, t); ev.accepted = true }
+                            }
+                        }
+                        Connections { target: desk; function onRenameCommit() { const t = field.text; keys.forceActiveFocus(); desk.renameTo(ic.filePath, t) } }
+                    }
+                }
                 MouseArea {
                     anchors.fill: parent
                     enabled: !ic.flying
@@ -535,23 +688,13 @@ PanelWindow {
                     property bool modClick: false
                     onPressed: ev => {
                         Shell.closePopup()
+                        desk.renameCommit()
                         const p = mapToItem(iconLayer, ev.x, ev.y)
                         px = p.x; py = p.y
                         modClick = false
                         if (ev.button === Qt.RightButton) {
                             if (!ic.sel) desk.selectOnly(ic.filePath)
-                            const n = desk.selCount
-                            Shell.contextMenu(desk.modelData, p.x, p.y, [
-                                { text: "Open", action: () => desk.openSelected() },
-                                { sep: true },
-                                { text: "Move to Bin", action: () => desk.binSelected() },
-                                { sep: true },
-                                { text: "Get Info", enabled: false },
-                                { text: "Rename", enabled: false },
-                                { text: n > 1 ? "Copy " + n + " Items" : "Copy", action: () => Quickshell.execDetached(["sh", "-c", "for f; do printf 'file://%s\\r\\n' \"$f\"; done | wl-copy -t text/uri-list", "sh"].concat(desk.selectedPaths())) },
-                                { sep: true },
-                                { text: "Show in Finder", action: () => Apps.openFinder(Settings.desktopDir) }
-                            ])
+                            Shell.contextMenu(desk.modelData, p.x, p.y, desk.iconMenu(ic))
                             return
                         }
                         if (ev.modifiers & Qt.ControlModifier) { desk.toggleSel(ic.filePath); modClick = true }
@@ -572,11 +715,13 @@ PanelWindow {
                         else if (!modClick) desk.selectOnly(ic.filePath)   // plain click inside a group: just this one
                     }
                     onCanceled: desk.cancelDrag()
-                    onDoubleClicked: ev => { if (ev.button === Qt.LeftButton) Quickshell.execDetached(["xdg-open", ic.filePath]) }
+                    onDoubleClicked: ev => { if (ev.button === Qt.LeftButton) Apps.openFile(ic.filePath, ic.isApp) }
                 }
             }
         }
     }
+
+    signal renameCommit()                // a click anywhere else
 
     // macOS selection rectangle
     Rectangle {

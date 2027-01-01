@@ -44,7 +44,7 @@ Item {
         Column {
             id: lc
             Text { text: l.title; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.text }
-            Text { visible: l.sub !== ""; text: l.sub; font.family: Theme.font; font.pixelSize: 11; color: Theme.textSecondary; elide: Text.ElideRight; width: 110 }
+            Text { visible: l.sub !== ""; text: l.sub; font.family: Theme.font; font.pixelSize: 11; color: Theme.textSecondary; elide: Text.ElideRight; width: Math.min(110, root.half - 24 - 30 - 9) }
         }
         MouseArea { anchors.fill: parent; enabled: l.clickable; onClicked: l.clicked() }
     }

@@ -49,9 +49,35 @@ PanelWindow {
         Keys.onPressed: ev => {
             if (ev.key === Qt.Key_Escape) { Shell.dialog = ""; Shell.forceQuitOpen = false }
             else if ((ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) && win.cur) win.accept()
+            else if (Shell.forceQuitOpen && !win.cur) {
+                if (ev.key === Qt.Key_Down) fq.pick = Math.min(fq.apps.length - 1, fq.pick + 1)
+                else if (ev.key === Qt.Key_Up) fq.pick = Math.max(0, fq.pick - 1)
+                else if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) fq.quit()
+            }
         }
     }
     MouseArea { anchors.fill: parent; onClicked: { if (Shell.forceQuitOpen) Shell.forceQuitOpen = false } }
+
+    component Pill: Rectangle {
+        id: pill
+        property string text
+        property bool primary: false
+        signal clicked()
+        height: 28; radius: 14
+        color: primary ? Theme.accent : Theme.fillStrong
+        border.width: Theme.strong && !primary ? 1 : 0
+        border.color: Theme.controlBorder
+        scale: pillM.pressed ? 0.97 : 1
+        Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
+        Rectangle {
+            anchors.fill: parent; radius: parent.radius
+            color: pillM.pressed ? "black" : "white"
+            opacity: pillM.pressed ? 0.14 : pillM.containsMouse ? 0.08 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+        }
+        Text { anchors.centerIn: parent; text: pill.text; font.family: Theme.font; font.pixelSize: 13; font.weight: pill.primary ? Font.Medium : Font.Normal; color: pill.primary ? "white" : Theme.text }
+        MouseArea { id: pillM; anchors.fill: parent; hoverEnabled: true; onClicked: pill.clicked() }
+    }
 
     // ---- alert ----------------------------------------------------------------------------
     Popover {
@@ -91,33 +117,13 @@ PanelWindow {
                 font.family: Theme.font; font.pixelSize: 11
                 color: Theme.text
             }
-            Row {
-                visible: !!(win.cur && win.cur.auto)
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 6
-                Rectangle {
-                    width: 14; height: 14; radius: 4
-                    color: Theme.accent
-                    Glyph { anchors.centerIn: parent; name: "checkmark"; size: 10; weight: 1.3; color: "white" }
-                }
-                Text { text: "Reopen windows when logging back in"; font.family: Theme.font; font.pixelSize: 11; color: Theme.text }
-            }
             Item { width: 1; height: 2 }
             Row {
                 width: parent.width
                 spacing: 8
-                Rectangle {
-                    width: (parent.width - 8) / 2; height: 28; radius: 14
-                    color: Theme.fillStrong
-                    Text { anchors.centerIn: parent; text: "Cancel"; font.family: Theme.font; font.pixelSize: 13; color: Theme.text }
-                    MouseArea { anchors.fill: parent; onClicked: Shell.dialog = "" }
-                }
-                Rectangle {
-                    width: (parent.width - 8) / 2; height: 28; radius: 14
-                    color: Shell.dialog === "emptytrash" ? Theme.red : Theme.accent
-                    Text { anchors.centerIn: parent; text: win.cur ? win.cur.verb : ""; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Medium; color: "white" }
-                    MouseArea { anchors.fill: parent; onClicked: win.accept() }
-                }
+                Pill { width: (parent.width - 8) / 2; text: "Cancel"; onClicked: Shell.dialog = "" }
+                // not red: it is what was asked for a moment ago (alerts.md: red is for what nobody chose)
+                Pill { width: (parent.width - 8) / 2; primary: true; text: win.cur ? win.cur.verb : ""; onClicked: win.accept() }
             }
         }
     }
@@ -181,19 +187,15 @@ PanelWindow {
             text: "You can open this window by pressing Ctrl+Shift+Esc."
             font.family: Theme.font; font.pixelSize: 11; color: Theme.textSecondary
         }
-        Rectangle {
-            anchors.right: parent.right; anchors.rightMargin: 20; y: 382
-            width: 96; height: 26; radius: 13
-            color: Theme.accent
-            Text { anchors.centerIn: parent; text: "Force Quit"; font.family: Theme.font; font.pixelSize: 13; color: "white" }
-            MouseArea {
-                anchors.fill: parent
-                onClicked: {
-                    const cls = fq.apps[fq.pick]
-                    if (!cls) return
-                    for (const w of Wm.windowsOf(cls)) Wm.forceQuit(w)
-                }
-            }
+        Pill {
+            anchors.right: parent.right; anchors.rightMargin: 20; y: 381
+            width: 96; primary: true; text: "Force Quit"
+            onClicked: fq.quit()
+        }
+        function quit() {
+            const cls = fq.apps[fq.pick]
+            if (!cls) return
+            for (const w of Wm.windowsOf(cls)) Wm.forceQuit(w)
         }
     }
 }

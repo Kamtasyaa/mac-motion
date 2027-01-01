@@ -148,6 +148,9 @@ Singleton {
         const p = JSON.stringify(path || Settings.home)
         Wm.exec("sh -c 'fm=$(xdg-mime query default inode/directory); if [ -n \"$fm\" ]; then exec gtk-launch \"${fm%.desktop}\" \"$1\"; else exec xdg-open \"$1\"; fi' _ " + p)
     }
+    // A file with the app it belongs to; an app's own shortcut (.desktop) starts the app. Through Hyprland: what
+    // the shell starts itself ends when the shell is restarted
+    function openFile(f, isApp) { Wm.exec((isApp ? "gio launch " : "xdg-open ") + "'" + String(f).replace(/'/g, "'\\''") + "'") }
     function openTerminal() { if (terminal) launch(terminal) }
 
     function noteRecent(id) {

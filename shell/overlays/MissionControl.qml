@@ -4,6 +4,7 @@ import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
+import Quickshell.Widgets
 import qs.config
 import qs.motion
 import qs.services
@@ -75,10 +76,16 @@ PanelWindow {
             if (!win.want && !tSpring.running) win.finish()
         }
     }
-    onTChanged: if (Shell.mainScreen === modelData) Shell.missionShown = t
+    onTChanged: {
+        if (want && t > 0.9) settledIn = true
+        if (Shell.mainScreen === modelData) Shell.missionShown = t
+    }
     onAppChanged: if (Shell.mainScreen === modelData) Shell.missionApp = app
     // held still just after the start, the real windows must not show through next to their pictures
     Spring { id: cover; target: Hand.held && win.want && win.primed ? 1 : 0; spec: Motion.spec("fade.quick") }
+    // the windows have mostly arrived: now there is time for the small pictures in the Spaces bar
+    property bool settledIn: false
+    onLiveChanged: if (!live) settledIn = false
     property string app: ""              // App Exposé's app, kept until the windows are back
     property var then: null
     // the first pictures of the windows arrive a frame or two after opening. Until then the real
@@ -133,38 +140,76 @@ PanelWindow {
                 required property int modelData
                 spacing: 6
                 readonly property bool current: modelData === win.wsId
-                Rectangle {
+                Item {
                     id: thumb
                     width: 168; height: Math.round(168 * win.height / win.width)
-                    radius: 8
-                    color: "black"
-                    border.width: sp.current ? 3 : (dropArea.containsDrag ? 3 : 0)
-                    border.color: dropArea.containsDrag ? "white" : Theme.accent
-                    clip: true
-                    Image {
-                        anchors.fill: parent; anchors.margins: parent.border.width
-                        source: Theme.wallpaperUrl
-                        sourceSize: Qt.size(336, 220)
-                        fillMode: Image.PreserveAspectCrop
+                    scale: thumbM.containsMouse || dropArea.containsDrag ? 1.05 : 1
+                    Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
+                    RectangularShadow {
+                        anchors.fill: parent
+                        radius: 8; blur: 18; offset.y: 4
+                        color: Qt.rgba(0, 0, 0, 0.35)
                     }
-                    // miniature windows
-                    Repeater {
-                        model: Wm.clients.filter(c => c.workspace.id === sp.modelData)
-                        Rectangle {
-                            required property var modelData
-                            readonly property real sx: thumb.width / win.width
-                            x: (modelData.at[0] - (win.mon ? win.mon.x : 0)) * sx
-                            y: (modelData.at[1] - (win.mon ? win.mon.y : 0)) * sx
-                            width: modelData.size[0] * sx; height: modelData.size[1] * sx
-                            radius: 3
-                            color: Theme.dark ? Qt.rgba(0.2, 0.2, 0.22, 0.95) : Qt.rgba(0.97, 0.97, 0.97, 0.95)
-                            border.width: 0.5; border.color: Qt.rgba(0, 0, 0, 0.3)
-                            Image {
-                                anchors.centerIn: parent
-                                width: Math.min(parent.width, parent.height) * 0.5; height: width
-                                source: Apps.iconFor(parent.modelData["class"]); sourceSize: Qt.size(64, 64)
+                    ClippingRectangle {
+                        anchors.fill: parent
+                        radius: 8
+                        color: "black"
+                        Image {
+                            anchors.fill: parent
+                            source: Theme.wallpaperUrl
+                            sourceSize: Qt.size(336, 220)
+                            fillMode: Image.PreserveAspectCrop
+                        }
+                        // miniature windows: one picture each, taken when the windows have mostly arrived
+                        Repeater {
+                            model: Wm.clients.filter(c => c.workspace.id === sp.modelData)
+                            Item {
+                                id: mini
+                                required property var modelData
+                                readonly property real sx: thumb.width / win.width
+                                readonly property real bar: Wm.hasTitleBar(modelData) ? Wm.titleBarHeight * sx : 0
+                                x: (modelData.at[0] - (win.mon ? win.mon.x : 0)) * sx
+                                y: (modelData.at[1] - (win.mon ? win.mon.y : 0)) * sx
+                                width: modelData.size[0] * sx; height: modelData.size[1] * sx
+                                z: 1000 - modelData.focusHistoryID
+                                Rectangle {
+                                    anchors.fill: parent; anchors.topMargin: -mini.bar
+                                    radius: 2
+                                    color: Theme.dark ? Qt.rgba(0.2, 0.2, 0.22, 0.95) : Qt.rgba(0.97, 0.97, 0.97, 0.95)
+                                    border.width: 0.5; border.color: Qt.rgba(0, 0, 0, 0.3)
+                                }
+                                Loader {
+                                    id: miniShot
+                                    anchors.fill: parent
+                                    active: win.settledIn
+                                    sourceComponent: ScreencopyView {
+                                        captureSource: (Hyprland.toplevels.values.find(t => ("0x" + t.address) === mini.modelData.address || t.address === mini.modelData.address) ?? { wayland: null }).wayland
+                                        live: false
+                                        layer.enabled: true
+                                        layer.smooth: true
+                                        layer.mipmap: true
+                                        opacity: hasContent ? 1 : 0
+                                        Behavior on opacity { NumberAnimation { duration: Theme.medium } }
+                                    }
+                                }
+                                Image {
+                                    anchors.centerIn: parent
+                                    width: Math.min(parent.width, parent.height) * 0.5; height: width
+                                    source: Apps.iconFor(mini.modelData["class"]); sourceSize: Qt.size(64, 64)
+                                    opacity: miniShot.item && miniShot.item.hasContent ? 0 : 1
+                                    Behavior on opacity { NumberAnimation { duration: Theme.medium } }
+                                }
                             }
                         }
+                    }
+                    Rectangle {
+                        anchors.fill: parent; anchors.margins: -3
+                        radius: 11
+                        color: "transparent"
+                        border.width: 3
+                        border.color: dropArea.containsDrag ? "white" : Theme.accent
+                        opacity: sp.current || dropArea.containsDrag ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: Theme.fast } }
                     }
                     DropArea {
                         id: dropArea
@@ -175,7 +220,9 @@ PanelWindow {
                         }
                     }
                     MouseArea {
+                        id: thumbM
                         anchors.fill: parent
+                        hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                         onClicked: ev => {
                             if (ev.button === Qt.MiddleButton) return
@@ -198,6 +245,9 @@ PanelWindow {
             width: 52; height: Math.round(168 * win.height / win.width)
             radius: 8
             color: addM.containsMouse ? Qt.rgba(1, 1, 1, 0.3) : Qt.rgba(1, 1, 1, 0.16)
+            scale: addM.pressed ? 0.94 : addM.containsMouse ? 1.05 : 1
+            Behavior on color { ColorAnimation { duration: Theme.fast } }
+            Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
             Glyph { anchors.centerIn: parent; name: "plus"; size: 22; color: "white" }
             MouseArea {
                 id: addM; anchors.fill: parent; hoverEnabled: true
@@ -280,6 +330,10 @@ PanelWindow {
                 Spring { id: backY; spec: Motion.spec("mission.return"); epsilon: 0.3 }
                 property bool dragging: mouse.drag.active
                 readonly property bool captured: shot.hasContent
+                // the title bar is Hyprland's (hyprbars), not in the window's picture: drawn here, or it would
+                // blink off as the windows set out and back on as they arrive
+                readonly property bool titled: Wm.hasTitleBar(client)
+                readonly property real bar: titled ? Wm.titleBarHeight : 0
                 onDraggingChanged: if (!dragging) { backX.from(x - homeX); backY.from(y - homeY) }
                 Drag.active: dragging
                 Drag.hotSpot.x: width / 2
@@ -290,11 +344,13 @@ PanelWindow {
                 Rectangle {
                     anchors.fill: parent
                     anchors.margins: -4
-                    radius: 14
+                    anchors.topMargin: -4 - tile.bar * tile.s
+                    radius: 4 + 12 * tile.s
                     color: "transparent"
                     border.width: 4
                     border.color: Theme.accent
-                    visible: mouse.containsMouse && !tile.dragging && !Hand.held && win.t > 0.95
+                    opacity: mouse.containsMouse && !tile.dragging && !Hand.held && win.t > 0.95 ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: Theme.fast } }
                 }
                 // drawn once at the window's own size and scaled as a picture, so the rounded corners and
                 // the shadow are not rebuilt at a new size on every frame
@@ -303,9 +359,35 @@ PanelWindow {
                     scale: tile.s
                     transformOrigin: Item.TopLeft
                     RectangularShadow {
-                        anchors.fill: parent
+                        anchors.fill: parent; anchors.topMargin: -tile.bar
                         radius: 12; blur: 40; offset.y: 12
                         color: Qt.rgba(0, 0, 0, 0.45)
+                    }
+                    Rectangle {
+                        visible: tile.titled && shot.hasContent
+                        y: -tile.bar; width: parent.width; height: tile.bar
+                        topLeftRadius: 12; topRightRadius: 12
+                        color: Wm.titleBarColor(tile.client)
+                        Row {
+                            x: 13; anchors.verticalCenter: parent.verticalCenter
+                            spacing: 8
+                            Repeater {
+                                model: [Theme.close, Theme.minimize, Theme.zoom]
+                                Rectangle {
+                                    required property color modelData
+                                    width: 12; height: 12; radius: 6
+                                    color: tile.client.focusHistoryID === 0 ? modelData : Theme.dark ? "#4b4b4d" : "#d1d1d1"
+                                }
+                            }
+                        }
+                        Text {
+                            anchors.centerIn: parent
+                            width: Math.min(implicitWidth, parent.width - 160)
+                            elide: Text.ElideRight
+                            text: tile.client.title
+                            font.family: Theme.font; font.pixelSize: 11; font.weight: Font.DemiBold
+                            color: Theme.dark ? "#dcdcdc" : "#4d4d4d"
+                        }
                     }
                     ScreencopyView {
                         id: shot
@@ -322,7 +404,10 @@ PanelWindow {
                         anchors.fill: parent
                         visible: false
                         layer.enabled: true
-                        Rectangle { anchors.fill: parent; radius: 12 }
+                        Rectangle {
+                            anchors.fill: parent; radius: 12
+                            topLeftRadius: tile.titled ? 0 : 12; topRightRadius: topLeftRadius
+                        }
                     }
                 }
                 Image {
@@ -333,7 +418,9 @@ PanelWindow {
                 }
                 // label under the window on hover (Tahoe shows app icon + title)
                 Row {
-                    visible: win.t > 0.95 && (mouse.containsMouse || win.app !== "")
+                    opacity: win.t > 0.95 && (mouse.containsMouse || win.app !== "") && !tile.dragging ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity { NumberAnimation { duration: Theme.fast } }
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.top: parent.bottom; anchors.topMargin: 8
                     spacing: 6
@@ -354,6 +441,7 @@ PanelWindow {
                 MouseArea {
                     id: mouse
                     anchors.fill: parent
+                    anchors.topMargin: -tile.bar * tile.s
                     hoverEnabled: true
                     drag.target: tile
                     onReleased: {

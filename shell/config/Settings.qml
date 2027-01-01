@@ -51,6 +51,8 @@ Singleton {
             property string wallpaper: ""           // empty = the Tahoe day/night pair
             property bool wallpaperDynamic: true    // day/night pair follows appearance
             property bool reduceTransparency: false
+            property bool increaseContrast: false
+            property bool reduceMotion: false
             // Menu bar
             property bool menuBarBackground: false  // Tahoe draws no menu bar background by default
             property bool batteryPercent: false

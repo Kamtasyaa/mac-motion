@@ -45,6 +45,12 @@
         "relayout": { "response": 0.38, "damping": 0.95 },
         "return":   { "response": 0.34, "damping": 0.85 }
     },
+    "osd": {
+        "slide": { "response": 0.34, "damping": 0.82 }
+    },
+    "quicklook": {
+        "open": { "response": 0.34, "damping": 0.9, "from": 0.1 }
+    },
     "thumb": {
         "slide": { "response": 0.38, "damping": 0.9 }
     },

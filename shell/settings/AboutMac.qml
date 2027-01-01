@@ -178,8 +178,8 @@ FloatingWindow {
             Text {
                 width: parent.width; horizontalAlignment: Text.AlignHCenter
                 text: "orchard · macOS Tahoe look for Hyprland\nMIT License"
-                font.family: Theme.font; font.pixelSize: 9
-                color: Theme.textTertiary
+                font.family: Theme.font; font.pixelSize: 10
+                color: Theme.textSecondary
             }
         }
     }

@@ -32,7 +32,7 @@ PanelWindow {
 
     property real p: 0                     // 0 = window where it is, 1 = in the Dock
     property bool started: false
-    readonly property bool genie: Settings.s.dockMinimizeEffect !== "scale"
+    readonly property bool genie: Settings.s.dockMinimizeEffect !== "scale" && !Settings.s.reduceMotion
 
     onJobChanged: {
         started = false

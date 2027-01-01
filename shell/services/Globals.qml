@@ -36,4 +36,12 @@ Item {
     Connections { target: Theme; function onDarkChanged() { applyAppearance() } }
     Connections { target: Settings; function onLoadedChanged() { applyAppearance() } }
     Component.onCompleted: applyAppearance()
+
+    // Reduce Motion for Hyprland's own part (windows, Spaces). Only says something once it was switched on:
+    // otherwise the config decides
+    function applyMotion() { Quickshell.execDetached(["hyprctl", "eval", "hl.config({ animations = { enabled = " + !Settings.s.reduceMotion + " } })"]) }
+    property bool calmed: false
+    readonly property bool calm: Settings.loaded && Settings.s.reduceMotion
+    onCalmChanged: if (calm || calmed) { calmed = calm; applyMotion() }
+    Connections { target: Hyprland; function onRawEvent(ev) { if (ev.name === "configreloaded" && calm) applyMotion() } }
 }

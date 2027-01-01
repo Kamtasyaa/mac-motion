@@ -33,7 +33,7 @@ Singleton {
         flights[c.address] = { restore: restore, landed: false, shown: !restore || !!old && !old.landed, screen: mon.name, sent: "" }
         rev++
         ask((restore ? "restore " : "minimize ") + [c.address, (mon.x + t.x).toFixed(2), (mon.y + t.y).toFixed(2), t.w.toFixed(2),
-             restore ? workspace : Wm.minimizedWs, Settings.s.dockMinimizeEffect === "scale" ? "scale" : "genie"].join(" "))
+             restore ? workspace : Wm.minimizedWs, Settings.s.dockMinimizeEffect === "scale" || Settings.s.reduceMotion ? "scale" : "genie"].join(" "))
         return true
     }
     function drop(address) { if (flights[address]) { delete flights[address]; rev++ } }

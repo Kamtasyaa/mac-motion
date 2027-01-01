@@ -19,7 +19,10 @@ Item {
     }
     Rectangle {
         id: knob
-        width: root.height - 4; height: width; radius: width / 2
+        // stretched towards the other side while pressed
+        property real stretch: press.pressed ? (root.small ? 2 : 4) : 0
+        Behavior on stretch { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
+        width: root.height - 4 + stretch; height: root.height - 4; radius: height / 2
         y: 2
         x: 2 + (root.width - width - 4) * knobSpring.value
         Spring { id: knobSpring; target: root.checked ? 1 : 0; spec: Motion.spec("switch.knob"); epsilon: 0.005 }
@@ -28,6 +31,8 @@ Item {
         layer.effect: MultiEffect { shadowEnabled: true; shadowBlur: 0.2; shadowVerticalOffset: 1; shadowColor: Qt.rgba(0, 0, 0, 0.25) }
     }
     MouseArea {
+        id: press
+        anchors.margins: -3
         anchors.fill: parent
         onClicked: { root.checked = !root.checked; root.toggled(root.checked) }
     }

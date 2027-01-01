@@ -19,6 +19,9 @@ Scope {
         function launchpad(on: bool): void { if (Shell.launchpadOpen !== on) Shell.toggleLaunchpad() }
         function popup(id: string, x: real): void { Shell.openPopup(id, Quickshell.screens[0], x, x + 30, null) }
         function closePopup(): void { Shell.closePopup() }
+        // the desktop's right-click menu, on a file or (no name) on the wallpaper; and its Sort By
+        function deskMenu(name: string): void { Shell.probed["desktop"].probeMenu(name) }
+        function deskSort(key: string): string { const d = Shell.probed["desktop"]; if (key === "name") d.cleanUp(); else d.sortBy(key); return Object.keys(d.layout).sort((a, b) => d.layout[a][0] - d.layout[b][0] || d.layout[a][1] - d.layout[b][1]).join(" | ") }
         function stop(): void { root.on = false; out.setText(root.rows.join("\n") + "\n") }
         function revealed(on: bool): void { root.dock.revealed = on }
         // a drag as the tile would report it: press on tile i, move by (dx, dy) in steps, let go

@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.config
+import qs.motion
 import qs.services
 import qs.widgets
 
@@ -12,7 +13,7 @@ PanelWindow {
     required property ShellScreen modelData
     screen: modelData
     property bool shown: false
-    visible: shown && Shell.mainScreen === modelData
+    visible: (shown || slide.running) && Shell.mainScreen === modelData
     anchors { top: true; right: true }
     exclusionMode: ExclusionMode.Ignore
     implicitWidth: 320
@@ -27,10 +28,12 @@ PanelWindow {
         function onOsdSerialChanged() { win.shown = true; hide.restart() }
     }
     Timer { id: hide; interval: 1600; onTriggered: win.shown = false }
+    // drops out from behind the top edge and goes back there; a second press on its way out turns it around
+    Spring { id: slide; initial: 1; target: win.shown ? 0 : 1; spec: Motion.spec("osd.slide"); epsilon: 0.003 }
 
     readonly property bool vol: Shell.osd === "volume"
     Popover {
-        x: 8; y: Theme.barHeight + 6
+        x: 8; y: Theme.barHeight + 6 - (Theme.barHeight + 6 + 62 + 4) * slide.value
         width: 296; height: 62
         radius: 20
         tint: Theme.menu

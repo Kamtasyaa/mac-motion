@@ -380,9 +380,7 @@ PanelWindow {
         if (app.length) { for (const x of app) m.push(x); m.push({ sep: true }) }
         m.push({ text: "Options", submenu: [
             { text: it.pinned ? "Remove from Dock" : "Keep in Dock", enabled: it.id !== "orchard:finder", action: () => dock.pin(it.id, !it.pinned) },
-            { text: "Open at Login", enabled: false },
-            { text: "Show in Finder", enabled: !special, action: () => Apps.openFinder("/usr/share/applications") }
-        ] })
+        ].concat(special ? [] : [{ text: "Show in Finder", action: () => Apps.openFinder("/usr/share/applications") }]) })
         m.push({ sep: true })
         if (it.cls) {
             m.push({ text: "Show All Windows", action: () => { Shell.exposeApp = it.cls; Shell.toggleMission() } })
@@ -541,9 +539,7 @@ PanelWindow {
                 amount: dock.magAmount
                 onActivated: Apps.openFinder(Settings.downloadDir)
                 onContext: (x, y) => dock.ctx(x, y, [
-                    { text: "Open “Downloads”", action: () => Apps.openFinder(Settings.downloadDir) },
-                    { sep: true },
-                    { text: "Remove from Dock", enabled: false }])
+                    { text: "Open “Downloads”", action: () => Apps.openFinder(Settings.downloadDir) }])
             }
             DockTile {
                 id: binTile

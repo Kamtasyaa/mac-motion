@@ -104,7 +104,7 @@ Singleton {
 
     function closeAll() {
         closePopup(); spotlightOpen = false; launchpadOpen = false; missionOpen = false
-        switcherOpen = false; forceQuitOpen = false; screenshotBarOpen = false; dialog = ""
+        switcherOpen = false; forceQuitOpen = false; screenshotBarOpen = false; dialog = ""; quickLook = null
     }
     function openSpotlight(q) { closeAll(); spotlightQuery = q || ""; spotlightOpen = true }
     function toggleSpotlight() { if (spotlightOpen) spotlightOpen = false; else openSpotlight("") }
@@ -149,6 +149,10 @@ Singleton {
     property string osd: ""
     property int osdSerial: 0
     function showOsd(kind) { osd = kind; osdSerial++ }
+
+    // ---- Quick Look (overlays/QuickLook.qml) ------------------------------------------------
+    // { screen, path, name, title, icon, isDir, x, y }: x, y = the middle of the icon it grows out of
+    property var quickLook: null
 
     // ---- screenshot thumbnail --------------------------------------------------------------
     property string shot: ""

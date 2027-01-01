@@ -37,14 +37,16 @@ Singleton {
 
     // ---- text ---------------------------------------------------------------------------
     readonly property color text:       dark ? Qt.rgba(1, 1, 1, 0.88) : Qt.rgba(0, 0, 0, 0.85)
-    readonly property color textSecondary: dark ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.5)
-    readonly property color textTertiary:  dark ? Qt.rgba(1, 1, 1, 0.42) : Qt.rgba(0, 0, 0, 0.26)
-    readonly property color textDisabled:  dark ? Qt.rgba(1, 1, 1, 0.34) : Qt.rgba(0, 0, 0, 0.25)
+    // measured by tests/contrast.py: 4.5 to 1 for anything to be read, 3 to 1 for hints
+    readonly property bool strong: Settings.s.increaseContrast
+    readonly property color textSecondary: dark ? Qt.rgba(1, 1, 1, strong ? 0.80 : 0.58) : Qt.rgba(0, 0, 0, strong ? 0.74 : 0.57)
+    readonly property color textTertiary:  dark ? Qt.rgba(1, 1, 1, strong ? 0.66 : 0.42) : Qt.rgba(0, 0, 0, strong ? 0.62 : 0.45)
+    readonly property color textDisabled:  dark ? Qt.rgba(1, 1, 1, strong ? 0.48 : 0.34) : Qt.rgba(0, 0, 0, strong ? 0.45 : 0.28)
 
     // ---- materials ----------------------------------------------------------------------
     // Hyprland blurs everything behind these layers; the fill only tints the glass and
     // widgets/Glass.qml adds the Liquid Glass rim + lens band on top.
-    readonly property bool solid: Settings.s.reduceTransparency
+    readonly property bool solid: Settings.s.reduceTransparency || strong     // more contrast: no glass either, as on a Mac
     // hyprglass (`orchard glass on`) bends the light behind the layers: the shell's own rim
     // steps back so the two don't stack
     property bool glassPlugin: false
@@ -67,10 +69,10 @@ Singleton {
     readonly property color moduleHover: dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.75)
     readonly property color fill:        dark ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.05)
     readonly property color fillStrong:  dark ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(0, 0, 0, 0.10)
-    readonly property color separator:   dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.10)
+    readonly property color separator:   dark ? Qt.rgba(1, 1, 1, strong ? 0.35 : 0.12) : Qt.rgba(0, 0, 0, strong ? 0.35 : 0.10)
     // the hairline + inner highlight that make Tahoe glass read as glass
     readonly property color rim:         dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.75)
-    readonly property color outline:     dark ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(0, 0, 0, 0.14)
+    readonly property color outline:     strong ? (dark ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.55)) : dark ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(0, 0, 0, 0.14)
     readonly property color shadow:      Qt.rgba(0, 0, 0, dark ? 0.55 : 0.28)
 
     // windows (System Settings, About This Mac, dialogs)
@@ -79,14 +81,14 @@ Singleton {
     // Liquid Glass windows (System Settings, About): translucent body Hyprland blurs, with a
     // floating glass sidebar on top
     readonly property color windowGlass: solid ? window
-                                               : (dark ? Qt.rgba(0.11, 0.11, 0.12, glassPlugin ? 0.58 : 0.80) : Qt.rgba(0.985, 0.985, 0.99, glassPlugin ? 0.62 : 0.82))
+                                               : (dark ? Qt.rgba(0.11, 0.11, 0.12, glassPlugin ? 0.68 : 0.80) : Qt.rgba(0.985, 0.985, 0.99, glassPlugin ? 0.78 : 0.82))
     readonly property color sidebarGlass: solid ? sidebar
                                                 : (dark ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(1, 1, 1, 0.50))
     readonly property color group:       dark ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.035)
-    readonly property color groupBorder: dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(0, 0, 0, 0.06)
+    readonly property color groupBorder: dark ? Qt.rgba(1, 1, 1, strong ? 0.35 : 0.07) : Qt.rgba(0, 0, 0, strong ? 0.35 : 0.06)
     readonly property color control:     dark ? Qt.rgba(1, 1, 1, 0.16) : "#ffffff"
-    readonly property color controlBorder: dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.12)
-    readonly property color switchOff:   dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.09)
+    readonly property color controlBorder: dark ? Qt.rgba(1, 1, 1, strong ? 0.5 : 0.08) : Qt.rgba(0, 0, 0, strong ? 0.5 : 0.12)
+    readonly property color switchOff:   dark ? Qt.rgba(1, 1, 1, strong ? 0.35 : 0.16) : Qt.rgba(0, 0, 0, strong ? 0.35 : 0.09)
 
     // traffic lights
     readonly property color close:    "#ff5f57"

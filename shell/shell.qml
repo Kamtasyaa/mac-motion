@@ -22,6 +22,7 @@ ShellRoot {
     Variants { model: Quickshell.screens; Spotlight {} }
     Variants { model: Quickshell.screens; AppSwitcher {} }
     Variants { model: Quickshell.screens; Osd {} }
+    Variants { model: Quickshell.screens; QuickLook {} }
     Variants { model: Quickshell.screens; ScreenshotThumb {} }
     Variants { model: Quickshell.screens; ScreenshotBar {} }
     Variants { model: Quickshell.screens; MinimizeFx {} }

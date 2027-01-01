@@ -22,6 +22,17 @@ Singleton {
     property int focusedWorkspace: Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1
     property var workspaces: []
 
+    // ---- title bars ------------------------------------------------------------------------
+    // drawn by Hyprland (hyprbars), so pictures of a window come without one. Who has one and what it looks like:
+    // keep the same as TITLE BARS in hypr/orchard.lua
+    readonly property int titleBarHeight: 28
+    readonly property var ownBar: /^(vivaldi.*|chromium|google-chrome.*|brave-browser|firefox|librewolf|zen.*|discord|vesktop|com.t3tools.T3Code|code|code-oss|Code|cursor|steam|org.quickshell|quickshell|org.gnome.*|com.mitchellh.ghostty)$/
+    function hasTitleBar(c) { return !!c && !(c.fullscreen > 1) && !ownBar.test(c["class"]) }
+    function titleBarColor(c) {
+        if (/^(kitty|dev\.hearth\.Hearth)$/.test(c["class"]) && !Theme.solid) return Theme.dark ? Qt.rgba(0.118, 0.118, 0.118, 0.95) : Qt.rgba(1, 1, 1, 0.95)   // no blur behind it here: nearly solid
+        return Theme.dark ? "#2c2c2e" : "#ececec"
+    }
+
     // ---- live client list ------------------------------------------------------------------
     function refresh() { refreshTimer.restart() }
     // without waiting for more to come. Hyprland says nothing when a window was only dragged or resized,
