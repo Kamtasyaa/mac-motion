@@ -14,6 +14,8 @@ speed, a pointer that grows when you shake it. The docs are in Turkish; the code
 - **Genie.** Pencere Dock'a canlı akar. Yarı yolda fikrini değiştirirsen zıplamadan, hızını koruyarak geri döner.
 - **Spaces, pencere taşıma, tam ekran.** Hareket ortasında yön değiştirince hız kaybolmaz. Parmağı bırakınca kaldığı hızla devam eder.
 - **Mission Control parmağın ucunda.** Üç parmakla yukarı ittikçe açılır, durunca durur, bırakınca parmağın hızıyla devam eder. Aşağı itince App Exposé.
+- **Masaüstünde Hızlı Bakış.** Simgeyi seçip boşluğa basınca dosya simgesinden büyüyerek açılır: resim, PDF, film, metin. Oklarla sıradakine geçilir.
+- **Erişilebilirlik.** Ayarlar → Appearance: kontrastı artır, hareketi azalt, saydamlığı azalt.
 - **Dock.** Büyüteç, yer açma, zıplama, gizlenme ve bırakma yaylarla çalışır.
 - **Menüler, bildirimler, Spotlight, Mission Control, uygulama ızgarası.** Açılışları da kapanışları da yaylı.
 - **Liquid Glass.** Dock ve paneller arkalarındakini büker ve renklendirir (hyprglass eklentisiyle).
