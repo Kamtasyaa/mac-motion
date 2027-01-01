@@ -630,20 +630,46 @@ PanelWindow {
                         width: Math.min(parent.width, label.implicitWidth + 8); height: label.height + 2
                         radius: 4
                         color: ic.sel ? Theme.accent : "transparent"
-                        Text {
+                        // two lines like the Finder's: the first breaks between words, the second is shortened in the
+                        // middle, so the end (a screenshot's time, the ending) can always be read
+                        Column {
                             id: label
+                            readonly property var lines: {
+                                const t = ic.title, w = 88
+                                if (fm.advanceWidth(t) <= w) return [t, ""]
+                                let cut = 0
+                                for (let k = t.indexOf(" "); k > 0; k = t.indexOf(" ", k + 1)) { if (fm.advanceWidth(t.slice(0, k)) > w) break; cut = k }
+                                if (cut) return [t.slice(0, cut), t.slice(cut + 1)]
+                                cut = t.length - 1
+                                while (cut > 1 && fm.advanceWidth(t.slice(0, cut)) > w) cut--
+                                return [t.slice(0, cut), t.slice(cut)]
+                            }
+                            // a third of the room for the start, the rest for the end: "2027…51.50.png"
+                            function shorten(t) {
+                                if (fm.advanceWidth(t) <= 88) return t
+                                for (let n = t.length - 1; n > 3; n--) {
+                                    const a = Math.round(n / 3), x = t.slice(0, a).replace(/\s+$/, "") + "…" + t.slice(t.length - (n - a)).replace(/^\s+/, "")
+                                    if (fm.advanceWidth(x) <= 88) return x
+                                }
+                                return t
+                            }
                             anchors.centerIn: parent
-                            width: Math.min(88, implicitWidth)
                             visible: desk.renaming !== ic.filePath
-                            text: ic.title
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.Wrap
-                            maximumLineCount: 2
-                            elide: Text.ElideMiddle
-                            font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Medium
-                            color: "white"
                             layer.enabled: !ic.sel
                             layer.effect: MultiEffect { shadowEnabled: true; shadowBlur: 0.3; shadowColor: Qt.rgba(0, 0, 0, 0.8); shadowVerticalOffset: 1 }
+                            component Line: Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: Math.min(88, Math.ceil(implicitWidth))
+                                visible: text !== ""
+                                textFormat: Text.PlainText
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideMiddle
+                                font: fm.font
+                                color: "white"
+                            }
+                            FontMetrics { id: fm; font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Medium }
+                            Line { text: label.lines[0] }
+                            Line { text: label.shorten(label.lines[1]) }
                         }
                     }
                 }
