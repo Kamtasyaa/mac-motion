@@ -47,12 +47,14 @@ Item {
         width: parent ? parent.width : 280
         height: 30
         Text {
+            textFormat: Text.PlainText
             x: 10; anchors.verticalCenter: parent.verticalCenter
             text: h.title
             font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Bold
             color: Theme.text
         }
         Text {
+            textFormat: Text.PlainText
             visible: h.trailing !== ""
             anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
             text: h.trailing
@@ -61,6 +63,7 @@ Item {
         }
         MacSwitch {
             visible: h.hasSwitch
+            label: h.title
             anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
             checked: h.on
             onToggled: v => h.toggled(v)
@@ -80,24 +83,30 @@ Item {
         signal clicked()
         width: parent ? parent.width : 280
         height: sub ? 40 : 34
-        Rectangle { anchors.fill: parent; radius: 8; color: Theme.fillStrong; visible: m.containsMouse }
+        activeFocusOnTab: true
+        Keys.onPressed: ev => { if ([Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter].includes(ev.key)) { r.clicked(); ev.accepted = true } }
+        Accessible.role: Accessible.Button
+        Accessible.name: text + (sub ? ", " + sub : "") + (locked ? ", secured" : "")
+        Accessible.checked: active
+        Accessible.onPressAction: clicked()
+        Rectangle { anchors.fill: parent; radius: 8; color: Theme.fillStrong; visible: m.containsMouse || r.activeFocus }
         Rectangle {
             id: dot
             x: 8; anchors.verticalCenter: parent.verticalCenter
             width: 26; height: 26; radius: 13
-            color: r.active ? Theme.accent : Theme.fillStrong
+            color: r.active ? Theme.selection : Theme.fillStrong
             WifiGlyph {
                 visible: r.signal >= 0
                 anchors.centerIn: parent
                 size: 15
                 signal: r.signal
-                color: r.active ? "white" : Theme.text
+                color: r.active ? Theme.accentText : Theme.text
             }
             Glyph {
                 visible: r.signal < 0
                 anchors.centerIn: parent
                 name: r.glyph; size: 14
-                color: r.active ? "white" : Theme.text
+                color: r.active ? Theme.accentText : Theme.text
             }
         }
         Column {
@@ -105,6 +114,7 @@ Item {
             anchors.right: lock.left; anchors.rightMargin: 6
             anchors.verticalCenter: parent.verticalCenter
             Text {
+                textFormat: Text.PlainText
                 width: parent.width
                 text: r.text
                 elide: Text.ElideRight
@@ -112,7 +122,9 @@ Item {
                 color: Theme.text
             }
             Text {
+                textFormat: Text.PlainText
                 visible: !!r.sub
+                width: parent.width; elide: Text.ElideRight
                 text: r.sub
                 font.family: Theme.font; font.pixelSize: 11
                 color: Theme.textSecondary
@@ -137,7 +149,27 @@ Item {
             width: parent ? parent.width : 288
             property bool showOther: false
             property var pskFor: null
-            Component.onCompleted: Sys.scan(true)
+            property string problem: ""
+            property var tried: null            // the network being joined
+            function join(n, psk) {
+                wc.problem = ""; wc.tried = n
+                if (psk) n.connectWithPsk(psk); else n.connect()
+            }
+            Connections {
+                target: wc.tried
+                function onConnectionFailed(reason) {
+                    wc.problem = Sys.wifiProblem(reason)
+                    if (Sys.secured(wc.tried) && !Sys.enterprise(wc.tried)) { wc.pskFor = wc.tried; psk.forceActiveFocus(); psk.selectAll() }
+                }
+                function onConnectedChanged() { if (wc.tried && wc.tried.connected) { wc.pskFor = null; wc.problem = ""; psk.text = "" } }
+            }
+            Component.onCompleted: {
+                Sys.scan(true)
+                const n = Shell.popupData           // System Settings ▸ Wi-Fi ▸ Connect
+                if (!n || !n.name || n.signalStrength === undefined) return
+                showOther = true
+                if (Sys.secured(n) && !Sys.enterprise(n)) { pskFor = n; Qt.callLater(() => psk.forceActiveFocus()) } else join(n)
+            }
             Component.onDestruction: Sys.scan(false)
 
             Header { title: "Wi-Fi"; hasSwitch: true; on: Sys.wifiEnabled; onToggled: v => Sys.setWifi(v) }
@@ -150,13 +182,22 @@ Item {
                     text: modelData.name
                     active: modelData.connected
                     signal: modelData.signalStrength * 100
-                    locked: modelData.security !== 0
-                    onClicked: modelData.connected ? modelData.disconnect() : modelData.connect()
+                    locked: Sys.secured(modelData)
+                    sub: modelData.stateChanging ? (modelData.connected ? "Disconnecting…" : "Connecting…") : ""
+                    onClicked: modelData.connected ? modelData.disconnect() : wc.join(modelData)
                 }
             }
             Item {
                 visible: Sys.wifiEnabled
+                id: others
                 width: parent.width; height: 28
+                function toggle() { wc.showOther = !wc.showOther }
+                activeFocusOnTab: true
+                Keys.onPressed: ev => { if ([Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter].includes(ev.key)) { toggle(); ev.accepted = true } }
+                Accessible.role: Accessible.Button
+                Accessible.name: "Other Networks, " + (wc.showOther ? "expanded" : "collapsed")
+                Accessible.onPressAction: toggle()
+                Rectangle { anchors.fill: parent; radius: 8; color: Theme.fillStrong; visible: otherM.containsMouse || others.activeFocus }
                 Text {
                     x: 10; anchors.verticalCenter: parent.verticalCenter
                     text: "Other Networks"
@@ -167,7 +208,7 @@ Item {
                     anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
                     name: wc.showOther ? "chevron.down" : "chevron.right"; size: 10; color: Theme.textSecondary
                 }
-                MouseArea { anchors.fill: parent; onClicked: wc.showOther = !wc.showOther }
+                MouseArea { id: otherM; anchors.fill: parent; hoverEnabled: true; onClicked: others.toggle() }
             }
             Repeater {
                 model: Sys.wifiEnabled && wc.showOther ? Sys.networks.filter(n => !n.known && n.name).slice(0, 10) : []
@@ -175,19 +216,23 @@ Item {
                     required property var modelData
                     text: modelData.name
                     signal: modelData.signalStrength * 100
-                    locked: modelData.security !== 0
+                    locked: Sys.secured(modelData)
+                    sub: modelData.stateChanging ? "Connecting…" : Sys.enterprise(modelData) ? "Needs a user name: nm-connection-editor" : ""
                     onClicked: {
-                        if (modelData.security !== 0) wc.pskFor = modelData
-                        else modelData.connect()
+                        wc.problem = ""
+                        if (Sys.enterprise(modelData)) { Shell.closePopup(); Quickshell.execDetached(["nm-connection-editor"]) }
+                        else if (Sys.secured(modelData)) { wc.pskFor = modelData; psk.text = ""; psk.forceActiveFocus() }
+                        else wc.join(modelData)
                     }
                 }
             }
             // password prompt for a new secured network
             Item {
                 visible: wc.pskFor !== null
-                width: parent.width; height: 64
+                width: parent.width; height: hint.y + hint.height + 8
                 Text {
-                    x: 10; y: 4
+                    textFormat: Text.PlainText
+                    x: 10; y: 4; width: parent.width - 20; elide: Text.ElideMiddle
                     text: wc.pskFor ? "Password for “" + wc.pskFor.name + "”" : ""
                     font.family: Theme.font; font.pixelSize: 11; color: Theme.textSecondary
                 }
@@ -196,13 +241,39 @@ Item {
                     color: Theme.control; border.width: 1; border.color: Theme.accent
                     TextInput {
                         id: psk
-                        anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
+                        property bool reveal: false
+                        readonly property bool enough: text.length >= 8      // WPA takes nothing shorter
+                        clip: true
+                        anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 30
                         verticalAlignment: TextInput.AlignVCenter
-                        echoMode: TextInput.Password
+                        echoMode: reveal ? TextInput.Normal : TextInput.Password
+                        inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                        selectByMouse: true; selectionColor: Theme.selection; selectedTextColor: Theme.accentText
+                        Accessible.role: Accessible.EditableText
+                        Accessible.name: wc.pskFor ? "Password for " + wc.pskFor.name : ""
+                        Accessible.passwordEdit: !reveal
+                        Keys.onEscapePressed: { text = ""; wc.pskFor = null; wc.problem = "" }
                         font.family: Theme.font; font.pixelSize: 13; color: Theme.text
                         focus: wc.pskFor !== null
-                        onAccepted: { if (wc.pskFor) wc.pskFor.connectWithPsk(text); wc.pskFor = null; text = "" }
+                        onAccepted: if (wc.pskFor && enough) wc.join(wc.pskFor, text)
                     }
+                    Glyph {
+                        anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                        name: psk.reveal ? "eye.slash" : "eye"; size: 15; color: Theme.textSecondary
+                        Accessible.role: Accessible.Button
+                        Accessible.name: psk.reveal ? "Hide password" : "Show password"
+                        MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: psk.reveal = !psk.reveal }
+                        Tip { text: psk.reveal ? "Hide Password" : "Show Password" }
+                    }
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    id: hint
+                    x: 10; y: 57; width: parent.width - 20
+                    wrapMode: Text.Wrap
+                    text: wc.pskFor && wc.pskFor.stateChanging ? "Connecting…" : wc.problem ? wc.problem : psk.enough ? "Press Return to join." : "At least 8 characters."
+                    font.family: Theme.font; font.pixelSize: 11
+                    color: wc.problem && !(wc.pskFor && wc.pskFor.stateChanging) ? Theme.redText : Theme.textSecondary
                 }
             }
             Sep {}
@@ -215,7 +286,7 @@ Item {
         id: battery
         Column {
             width: parent ? parent.width : 288
-            Header { title: "Battery"; trailing: Math.round(Sys.batteryLevel * 100) + " %" }
+            Header { title: "Battery"; trailing: Math.round(Sys.batteryLevel * 100) + "%" }
             MenuRow {
                 enabledRow: false
                 text: Sys.charging ? (Sys.batteryLevel >= 0.995 ? "Battery Is Fully Charged" : "Power Source: Power Adapter") : "Power Source: Battery"
@@ -231,6 +302,7 @@ Item {
                 Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: "Low Power Mode"; font.family: Theme.font; font.pixelSize: 13; color: Theme.text }
                 MacSwitch {
                     anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                    label: "Low Power Mode"
                     checked: Sys.lowPower
                     onToggled: v => Sys.setLowPower(v)
                 }
@@ -245,16 +317,19 @@ Item {
         id: bt
         Column {
             width: parent ? parent.width : 288
-            Header { title: "Bluetooth"; hasSwitch: true; on: Sys.btEnabled; onToggled: v => Sys.setBt(v) }
+            Header { title: "Bluetooth"; hasSwitch: Sys.btAdapter !== null; on: Sys.btEnabled; onToggled: v => Sys.setBt(v) }
             Sep { visible: Sys.btEnabled }
             SectionHeader { visible: Sys.btEnabled && Sys.btDevices.length > 0; text: "Devices" }
+            MenuRow { visible: Sys.btEnabled && Sys.btDevices.length === 0; enabledRow: false; text: "No paired devices" }
+            MenuRow { visible: !Sys.btAdapter; enabledRow: false; text: "No Bluetooth adapter found" }
             Repeater {
                 model: Sys.btEnabled ? Sys.btDevices : []
                 IconRow {
                     required property var modelData
                     glyph: "bluetooth"
                     text: modelData.name
-                    sub: modelData.connected && modelData.batteryAvailable ? Math.round(modelData.battery * 100) + " %" : ""
+                    sub: modelData.state === BluetoothDeviceState.Connecting ? "Connecting…" : modelData.state === BluetoothDeviceState.Disconnecting ? "Disconnecting…"
+                        : modelData.connected && modelData.batteryAvailable ? Math.round(modelData.battery * 100) + "%" : ""
                     active: modelData.connected
                     onClicked: modelData.connected ? modelData.disconnect() : modelData.connect()
                 }
@@ -273,12 +348,14 @@ Item {
             Header { title: "Sound" }
             MacSlider {
                 x: 10; width: parent.width - 20
+                label: "Volume"; glyph: Sys.volumeIcon
                 value: Sys.muted ? 0 : Sys.volume
                 onMoved: v => Sys.setVolume(v)
             }
             Item { width: 1; height: 6 }
             Sep {}
             SectionHeader { text: "Output" }
+            MenuRow { visible: Sys.sinks.length === 0; enabledRow: false; text: "No output devices" }
             Repeater {
                 model: Sys.sinks
                 IconRow {
@@ -305,13 +382,15 @@ Item {
                     required property string modelData
                     required property int index
                     accentHover: true
-                    text: (Sys.layoutShort === modelData.toUpperCase().slice(0, 2) ? "✓  " : "     ") + modelData.toUpperCase()
+                    checkColumn: true
+                    checked: Sys.layoutIndex === index
+                    text: Sys.layoutName(modelData)
                     onClicked: { Sys.setLayout(index); Shell.closePopup() }
                 }
             }
             Sep {}
-            MenuRow { accentHover: true; text: "Show Emoji & Symbols"; onClicked: { Shell.closePopup(); Shell.openSpotlight("emoji") } }
-            MenuRow { accentHover: true; text: "Open Keyboard Settings…"; onClicked: { Shell.closePopup(); Shell.openSettings("keyboard") } }
+            MenuRow { accentHover: true; checkColumn: true; text: "Show Emoji & Symbols"; onClicked: { Shell.closePopup(); Shell.openSpotlight("emoji") } }
+            MenuRow { accentHover: true; checkColumn: true; text: "Open Keyboard Settings…"; onClicked: { Shell.closePopup(); Shell.openSettings("keyboard") } }
         }
     }
 
@@ -324,12 +403,14 @@ Item {
         width: parent ? parent.width : 300
         height: 24
         Text {
+            textFormat: Text.PlainText
             id: kvl
             x: 10; anchors.verticalCenter: parent.verticalCenter
             text: kv.label
             font.family: Theme.font; font.pixelSize: 13; color: Theme.textSecondary
         }
         Text {
+            textFormat: Text.PlainText
             anchors.left: kvl.right; anchors.leftMargin: 12
             anchors.right: parent.right; anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
@@ -348,28 +429,39 @@ Item {
         property int indent: 0
         property int expander: -1        // -1 none, 0 collapsed, 1 expanded
         property bool dim: false
-        readonly property bool hot: pm.containsMouse && !pr.dim
+        readonly property bool hot: (pm.containsMouse || activeFocus) && !pr.dim
+        activeFocusOnTab: !dim
+        Keys.onPressed: ev => {
+            if ([Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter].includes(ev.key)) { pr.clicked(); ev.accepted = true }
+            else if (pr.expander >= 0 && ev.key === (pr.expander ? Qt.Key_Left : Qt.Key_Right)) { pr.expand(); ev.accepted = true }
+        }
+        Accessible.role: Accessible.RadioButton
+        Accessible.name: text + (sub ? ", " + sub : "")
+        Accessible.checked: checked
+        Accessible.onPressAction: clicked()
         signal clicked()
         signal expand()
         width: parent ? parent.width : 300
         height: 26
-        Rectangle { anchors.fill: parent; radius: 7; color: Theme.accent; visible: pr.hot }
+        Rectangle { anchors.fill: parent; radius: 7; color: Theme.selection; visible: pr.hot }
         Glyph {
             x: 9 + pr.indent; anchors.verticalCenter: parent.verticalCenter
             visible: pr.checked
             name: "checkmark"; size: 11
-            color: pr.hot ? "white" : Theme.text
+            color: pr.hot ? Theme.accentText : Theme.text
         }
         Text {
+            textFormat: Text.PlainText
             id: prText
             x: 26 + pr.indent; anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, parent.width - x - chev.width - (prSub.text ? prSub.implicitWidth + 10 : 0))
             text: pr.text
             elide: Text.ElideRight
             font.family: Theme.font; font.pixelSize: 13
-            color: pr.dim ? Theme.textDisabled : pr.hot ? "white" : Theme.text
+            color: pr.dim ? Theme.textDisabled : pr.hot ? Theme.accentText : Theme.text
         }
         Text {
+            textFormat: Text.PlainText
             id: prSub
             anchors.right: chev.left; anchors.rightMargin: 4
             anchors.verticalCenter: parent.verticalCenter
@@ -378,7 +470,7 @@ Item {
             text: pr.sub
             elide: Text.ElideRight
             font.family: Theme.font; font.pixelSize: 11
-            color: pr.hot ? Qt.rgba(1, 1, 1, 0.8) : Theme.textSecondary
+            color: pr.hot ? Theme.accentText : Theme.textSecondary
         }
         MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; enabled: !pr.dim; onClicked: pr.clicked() }
         Item {
@@ -389,7 +481,7 @@ Item {
                 visible: pr.expander >= 0
                 anchors.centerIn: parent
                 name: pr.expander === 1 ? "chevron.down" : "chevron.right"; size: 9
-                color: pr.hot ? "white" : Theme.textSecondary
+                color: pr.hot ? Theme.accentText : Theme.textSecondary
             }
             MouseArea { anchors.fill: parent; enabled: pr.expander >= 0; onClicked: pr.expand() }
         }
@@ -421,8 +513,8 @@ Item {
                     id: vpnDot
                     x: 8; anchors.verticalCenter: parent.verticalCenter
                     width: 26; height: 26; radius: 13
-                    color: Vpn.connected ? Theme.accent : Vpn.busy ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.fillStrong
-                    VpnBadge { anchors.centerIn: parent; size: 10; color: Vpn.connected || Vpn.busy ? "white" : Theme.text }
+                    color: Vpn.connected ? Theme.selection : Vpn.busy ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.fillStrong
+                    VpnBadge { anchors.centerIn: parent; size: 10; color: Vpn.connected ? Theme.accentText : Theme.text }
                 }
                 Column {
                     anchors.left: vpnDot.right; anchors.leftMargin: 9
@@ -430,11 +522,12 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     Text { text: "Mullvad VPN"; font.family: Theme.font; font.pixelSize: 13; color: Theme.text }
                     Text {
+                        textFormat: Text.PlainText
                         width: parent.width
                         text: Vpn.status === "error" && Vpn.errorText ? "Error: " + Vpn.errorText : Vpn.stateLabel
                         elide: Text.ElideRight
                         font.family: Theme.font; font.pixelSize: 11
-                        color: Vpn.status === "error" ? "#ff453a" : Theme.textSecondary
+                        color: Vpn.status === "error" ? Theme.redText : Theme.textSecondary
                     }
                 }
             }
@@ -464,8 +557,10 @@ Item {
                         anchors.right: parent.right; anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
                         font.family: Theme.font; font.pixelSize: 13; color: Theme.text
-                        selectByMouse: true
+                        selectByMouse: true; selectionColor: Theme.selection; selectedTextColor: Theme.accentText
                         clip: true
+                        Accessible.role: Accessible.EditableText
+                        Accessible.name: "Search countries and cities"
                         onTextChanged: vc.query = text
                         Keys.onEscapePressed: { if (text) text = ""; else Shell.closePopup() }
                         Text {
@@ -564,6 +659,7 @@ Item {
                 Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: "Auto-Connect"; font.family: Theme.font; font.pixelSize: 13; color: Theme.text }
                 MacSwitch {
                     anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                    label: "Auto-Connect"
                     checked: Vpn.autoConnect
                     onToggled: v => Vpn.setAutoConnect(v)
                 }

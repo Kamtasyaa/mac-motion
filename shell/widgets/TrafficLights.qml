@@ -30,7 +30,11 @@ Row {
             name: l.glyph; size: 9; weight: 1.5
             color: Qt.rgba(0, 0, 0, 0.55)
         }
-        MouseArea { id: m; anchors.fill: parent; anchors.margins: -2; hoverEnabled: true; onClicked: if (l.enabledLight) l.clicked() }
+        Accessible.role: Accessible.Button
+        Accessible.name: l.glyph === "xmark" ? "Close" : l.glyph === "minus" ? "Minimise" : "Zoom"
+        Accessible.ignored: !l.enabledLight
+        Accessible.onPressAction: l.clicked()
+        MouseArea { id: m; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; onClicked: if (l.enabledLight) l.clicked() }
     }
     Light { fill: Theme.close; glyph: "xmark"; onClicked: root.closeClicked(); id: c1 }
     Light { fill: Theme.minimize; glyph: "minus"; enabledLight: root.canMinimize; onClicked: root.minimizeClicked(); id: c2 }

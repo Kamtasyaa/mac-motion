@@ -48,6 +48,7 @@ PanelWindow {
     readonly property int rows: Math.max(3, Math.min(5, Math.floor((modelData.height - 300) / 150)))
     readonly property int perPage: cols * rows
     readonly property int pages: Math.max(1, Math.ceil(apps.length / perPage))
+    onSelChanged: if (sel >= 0) page = Math.floor(sel / perPage)
     onAppsChanged: { page = 0; sel = ql ? 0 : -1 }
 
     // Hyprland fades the layer (and its blur); the grid's zoom runs here and keeps going through
@@ -70,7 +71,7 @@ PanelWindow {
     function close() { Shell.launchpadOpen = false }
     function launch(e) { Apps.launch(e); close() }
 
-    Rectangle { anchors.fill: parent; color: Qt.rgba(0.04, 0.05, 0.08, 0.32) }
+    Rectangle { anchors.fill: parent; color: Qt.rgba(0.04, 0.05, 0.08, Theme.solid ? 0.94 : 0.32) }
     MouseArea {
         anchors.fill: parent
         onClicked: win.close()
@@ -144,14 +145,25 @@ PanelWindow {
                 font.family: Theme.font; font.pixelSize: 14
                 color: "white"
                 clip: true
-                Text { visible: !parent.text; text: "Search"; font: parent.font; color: Qt.rgba(1, 1, 1, 0.6) }
+                selectByMouse: true; selectionColor: Theme.selection; selectedTextColor: Theme.accentText
+                Accessible.role: Accessible.EditableText
+                Accessible.name: "Search apps"
+                Text { visible: !parent.text; text: "Search"; font: parent.font; color: Qt.rgba(1, 1, 1, 0.75) }
+                Glyph {
+                    visible: search.text !== ""
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    name: "xmark"; size: 11; color: Qt.rgba(1, 1, 1, 0.8)
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Clear search"
+                    MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: search.text = "" }
+                }
                 Keys.onPressed: ev => {
                     if (ev.key === Qt.Key_Escape) { if (text) text = ""; else win.close(); ev.accepted = true }
-                    else if (ev.key === Qt.Key_Right && !text) { win.page = Math.min(win.pages - 1, win.page + 1); ev.accepted = true }
-                    else if (ev.key === Qt.Key_Left && !text) { win.page = Math.max(0, win.page - 1); ev.accepted = true }
+                    else if (ev.key === Qt.Key_Right && !text && win.sel < 0) { win.page = Math.min(win.pages - 1, win.page + 1); ev.accepted = true }
+                    else if (ev.key === Qt.Key_Left && !text && win.sel < 0) { win.page = Math.max(0, win.page - 1); ev.accepted = true }
                     else if (ev.key === Qt.Key_Right) { win.sel = Math.min(win.apps.length - 1, win.sel + 1); ev.accepted = true }
                     else if (ev.key === Qt.Key_Left) { win.sel = Math.max(0, win.sel - 1); ev.accepted = true }
-                    else if (ev.key === Qt.Key_Down) { win.sel = Math.min(win.apps.length - 1, win.sel + win.cols); ev.accepted = true }
+                    else if (ev.key === Qt.Key_Down) { win.sel = win.sel < 0 ? win.page * win.perPage : Math.min(win.apps.length - 1, win.sel + win.cols); ev.accepted = true }
                     else if (ev.key === Qt.Key_Up) { win.sel = Math.max(0, win.sel - win.cols); ev.accepted = true }
                     else if ((ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) && win.sel >= 0) { win.launch(win.apps[win.sel]); ev.accepted = true }
                 }
@@ -165,18 +177,23 @@ PanelWindow {
             spacing: 6
             visible: !win.ql
             Repeater {
-                model: win.categories
+                model: win.categories.filter(c => !c.c.length || Apps.grid.some(e => (e.categories || []).some(x => c.c.includes(x))))
                 Rectangle {
                     id: pill
                     required property var modelData
                     width: pt.implicitWidth + 24; height: 28; radius: 14
                     color: win.category === modelData.n ? Qt.rgba(1, 1, 1, 0.85) : (pm.containsMouse ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.12))
                     Text {
+                        textFormat: Text.PlainText
                         id: pt; anchors.centerIn: parent
                         text: pill.modelData.n
                         font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Medium
                         color: win.category === pill.modelData.n ? "black" : "white"
                     }
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: modelData.n
+                    Accessible.checked: win.category === modelData.n
+                    Accessible.onPressAction: win.category = modelData.n
                     MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; onClicked: win.category = pill.modelData.n }
                 }
             }
@@ -211,6 +228,9 @@ PanelWindow {
                                 required property int index
                                 readonly property int gi: pg.index * win.perPage + index
                                 width: 150; height: 150
+                                Accessible.role: Accessible.Button
+                                Accessible.name: Apps.displayName(modelData)
+                                Accessible.onPressAction: win.launch(modelData)
                                 Rectangle {
                                     anchors.centerIn: iconImg
                                     width: 104; height: 104; radius: 24
@@ -230,6 +250,7 @@ PanelWindow {
                                     Spring { id: pressSpring; target: cm.pressed ? 0.92 : 1; spec: Motion.spec("launchpad.press"); epsilon: 0.002 }
                                 }
                                 Text {
+                                    textFormat: Text.PlainText
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     y: 108
                                     width: 140
@@ -256,6 +277,17 @@ PanelWindow {
             }
         }
 
+        Text {
+            textFormat: Text.PlainText
+            visible: win.apps.length === 0
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: pagesView.y + 120; width: 420
+            horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+            text: win.ql ? "No apps match “" + search.text.trim() + "”" : "No apps here"
+            font.family: Theme.font; font.pixelSize: 17; font.weight: Font.Medium
+            color: "white"; style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.4)
+        }
+
         // page dots
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -267,7 +299,7 @@ PanelWindow {
                 Rectangle {
                     required property int index
                     width: 8; height: 8; radius: 4
-                    color: index === win.page ? "white" : Qt.rgba(1, 1, 1, 0.35)
+                    color: index === win.page ? "white" : Qt.rgba(1, 1, 1, 0.45)
                     MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: win.page = parent.index }
                 }
             }

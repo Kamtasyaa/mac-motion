@@ -56,7 +56,7 @@ PanelWindow {
     }
     Process {
         id: facts
-        command: ["sh", "-c", "s=$(stat -Lc %s -- \"$1\" | numfmt --to=si --suffix=B --format='%.1f'); [ -d \"$1\" ] && s=\"$(find \"$1\" -mindepth 1 -maxdepth 1 ! -name '.*' | wc -l) items\"; echo \"$s · $(LC_ALL=C date -r \"$1\" '+%-d %B %Y at %H:%M')\"", "sh", win.file ? win.file.path : ""]
+        command: ["sh", "-c", "s=$(stat -Lc %s -- \"$1\"); if [ \"$s\" -lt 1000 ]; then s=\"$s bytes\"; else s=$(LC_ALL=C numfmt --to=si --format='%.1f' \"$s\" | sed 's/[A-Z]$/ &B/; s/K/k/'); fi; [ -d \"$1\" ] && { s=$(find \"$1\" -mindepth 1 -maxdepth 1 ! -name '.*' | wc -l); [ \"$s\" = 1 ] && s='1 item' || s=\"$s items\"; }; echo \"$s · $(LC_ALL=C date -r \"$1\" '+%-d %B %Y at %H:%M')\"", "sh", win.file ? win.file.path : ""]
         stdout: StdioCollector { onStreamFinished: win.facts = text.trim() }
     }
     Process {
@@ -97,6 +97,9 @@ PanelWindow {
         // ---- title bar
         Rectangle {
             id: shut
+            Accessible.role: Accessible.Button
+            Accessible.name: "Close"
+            Accessible.onPressAction: Shell.quickLook = null
             x: 10; anchors.verticalCenter: title.verticalCenter
             width: 22; height: 22; radius: 11
             color: shutM.containsMouse ? Theme.fillStrong : Theme.fill
@@ -117,6 +120,9 @@ PanelWindow {
         }
         Rectangle {
             id: open
+            Accessible.role: Accessible.Button
+            Accessible.name: "Open"
+            Accessible.onPressAction: openM.clicked(null)
             anchors.right: parent.right; anchors.rightMargin: 10
             anchors.verticalCenter: title.verticalCenter
             width: openT.implicitWidth + 22; height: 24; radius: 12
@@ -183,7 +189,7 @@ PanelWindow {
         }
         // ---- anything else
         Row {
-            visible: win.kind === "info" || win.kind === "still" && !panel.big
+            visible: win.kind === "info" || win.kind === "still" && !panel.big || win.kind === "picture" && pic.status === Image.Error
             x: 24; y: panel.head + (panel.height - panel.head - 16 - height) / 2
             spacing: 20
             Image {
@@ -204,10 +210,11 @@ PanelWindow {
                     color: Theme.text
                 }
                 Text {
+                    textFormat: Text.PlainText
                     text: !win.file ? "" : win.file.isApp ? "Application" : win.file.isDir ? "Folder" : win.ext && win.ext !== win.file.name.toLowerCase() ? win.ext.toUpperCase() + " file" : "Document"
                     font.family: Theme.font; font.pixelSize: 13; color: Theme.textSecondary
                 }
-                Text { visible: win.file && !win.file.isApp; text: win.facts; font.family: Theme.font; font.pixelSize: 13; color: Theme.textSecondary }
+                Text { textFormat: Text.PlainText; visible: win.file && !win.file.isApp; text: win.facts; font.family: Theme.font; font.pixelSize: 13; color: Theme.textSecondary }
             }
         }
     }

@@ -80,11 +80,11 @@ PanelWindow {
     readonly property var calcHit: {
         if (mode !== "all" || !/^[\d\s+\-*/().,^%x×÷]+$/.test(q) || !/[\d)]\s*[+\-*/^%x×÷]/.test(q)) return null
         try {
-            const expr = q.replace(/×|x/g, "*").replace(/÷/g, "/").replace(/\^/g, "**").replace(/,/g, ".")
+            const expr = q.replace(/×|x/g, "*").replace(/÷/g, "/").replace(/%(?!\s*[\d(.])/g, "/100").replace(/\^/g, "**").replace(/,/g, ".")
             const v = Function('"use strict"; return (' + expr + ')')()
             if (typeof v !== "number" || !isFinite(v)) return null
             const r = Math.round(v * 1e10) / 1e10
-            return { kind: "calc", title: String(r), sub: q + " =", value: String(r) }
+            return { kind: "calc", title: String(r), sub: q + " =   ↩ copies it", value: String(r) }
         } catch (e) { return null }
     }
 
@@ -93,12 +93,18 @@ PanelWindow {
     Timer {
         id: fileDebounce
         interval: 160
-        onTriggered: if (win.ql.length >= 2 && (win.mode === "all" || win.mode === "files")) { findProc.query = win.q; findProc.running = true } else win.fileHits = []
+        onTriggered: if (win.ql.length >= 2 && (win.mode === "all" || win.mode === "files")) win.find(win.q); else win.fileHits = []
+    }
+    function find(what) {               // typing is faster than the disk: the last question counts
+        findProc.want = what
+        if (!findProc.running) { findProc.query = what; findProc.running = true }
     }
     onQChanged: { sel = 0; fileDebounce.restart() }
     Process {
         id: findProc
         property string query
+        property string want
+        onExited: if (want !== query) win.find(want)
         command: [Shell.bin + "orchard", "find", query]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -285,22 +291,7 @@ PanelWindow {
         return out
     }
 
-    readonly property var settingsPanes: [
-        { id: "wifi", title: "Wi-Fi", k: "network wireless internet" },
-        { id: "bluetooth", title: "Bluetooth", k: "devices headphones" },
-        { id: "battery", title: "Battery", k: "power energy" },
-        { id: "general", title: "General", k: "about software update" },
-        { id: "appearance", title: "Appearance", k: "dark mode light accent colour color" },
-        { id: "controlcenter", title: "Control Centre", k: "menu bar clock battery percentage" },
-        { id: "desktop", title: "Desktop & Dock", k: "dock magnification hide windows" },
-        { id: "displays", title: "Displays", k: "brightness resolution scale monitor" },
-        { id: "wallpaper", title: "Wallpaper", k: "background desktop picture" },
-        { id: "notifications", title: "Notifications", k: "focus do not disturb" },
-        { id: "sound", title: "Sound", k: "volume output audio" },
-        { id: "lockscreen", title: "Lock Screen", k: "password sleep idle" },
-        { id: "keyboard", title: "Keyboard", k: "input sources layout shortcuts" },
-        { id: "trackpad", title: "Trackpad", k: "mouse scroll natural" }
-    ]
+    readonly property var settingsPanes: Panes.all.filter(p => p.id).map(p => ({ id: p.id, title: p.t, k: p.k }))
     readonly property var actions: [
         { title: "Lock Screen", k: "lock", glyph: "lock.fill", run: () => Shell.power("lock") },
         { title: "Sleep", k: "suspend", glyph: "moon.fill", run: () => Shell.power("sleep") },
@@ -309,8 +300,9 @@ PanelWindow {
         { title: "Log Out…", k: "logout sign out", glyph: "person.fill", run: () => Shell.confirm("logout") },
         { title: "Toggle Dark Mode", k: "appearance light night", glyph: "moon.fill", run: () => Settings.s.appearance = Theme.dark ? "light" : "dark" },
         { title: "Toggle Do Not Disturb", k: "focus notifications", glyph: "moon.fill", run: () => Settings.s.doNotDisturb = !Settings.s.doNotDisturb },
-        { title: "Empty Bin", k: "trash", glyph: "trash", run: () => Shell.confirm("emptytrash") },
+        { title: "Empty Bin…", k: "trash", glyph: "trash", run: () => Shell.confirm("emptytrash") },
         { title: "Take Screenshot", k: "screen capture", glyph: "camera", run: () => { Shell.closeAll(); Shell.screenshotBarOpen = true } },
+        { title: Shell.recording ? "Stop Screen Recording" : "Record the Screen", k: "screen recording video capture", glyph: "record.circle", run: () => Quickshell.execDetached([Shell.bin + "orchard", "record"]) },
         { title: "Mission Control", k: "spaces windows expose", glyph: "rectangle.on.rectangle", run: () => Shell.toggleMission() },
         { title: "Show Apps", k: "launchpad applications", glyph: "square.grid", run: () => Shell.toggleLaunchpad() },
         { title: "Force Quit Applications…", k: "kill", glyph: "xmark", run: () => { Shell.closeAll(); Shell.forceQuitOpen = true } }
@@ -323,10 +315,10 @@ PanelWindow {
         case "app": Apps.launch(r.e); break
         case "pane": Shell.openSettings(r.pane); break
         case "action": r.run(); break
-        case "file": Quickshell.execDetached(["xdg-open", r.path]); break
+        case "file": Apps.openFile(r.path, false); break       // through Hyprland: it must outlive the shell
         case "calc": Quickshell.execDetached(["wl-copy", r.value]); break
         case "clip": Quickshell.execDetached([Shell.bin + "orchard-clip", "copy", r.machine, String(r.id)]); break
-        case "web": Quickshell.execDetached(["xdg-open", "https://www.google.com/search?q=" + encodeURIComponent(win.q)]); break
+        case "web": Apps.openFile("https://www.google.com/search?q=" + encodeURIComponent(win.q), false); break
         }
     }
     function reveal(r) {
@@ -378,7 +370,10 @@ PanelWindow {
                 selectionColor: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.4)
                 selectedTextColor: Theme.text
                 clip: true
+                Accessible.role: Accessible.EditableText
+                Accessible.name: win.mode === "all" ? "Spotlight Search" : "Search " + win.mode
                 Text {
+                    textFormat: Text.PlainText
                     visible: !parent.text
                     anchors.verticalCenter: parent.verticalCenter
                     text: win.mode === "apps" ? "Search Apps" : win.mode === "files" ? "Search Files" : win.mode === "actions" ? "Search Actions"
@@ -421,8 +416,13 @@ PanelWindow {
                         id: mb
                         required property var modelData
                         width: 30; height: 30; radius: 15
-                        color: win.mode === modelData.m ? Theme.accent : (mbm.containsMouse ? Theme.fillStrong : "transparent")
-                        Glyph { anchors.centerIn: parent; name: mb.modelData.g; size: 15; color: win.mode === mb.modelData.m ? "white" : Theme.textSecondary }
+                        color: win.mode === modelData.m ? Theme.selection : (mbm.containsMouse ? Theme.fillStrong : "transparent")
+                        Glyph { anchors.centerIn: parent; name: mb.modelData.g; size: 15; color: win.mode === mb.modelData.m ? Theme.accentText : Theme.textSecondary }
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: modelData.t.split(" ")[0]
+                        Accessible.checked: win.mode === modelData.m
+                        Accessible.onPressAction: win.setMode(modelData.m)
+                        Tip { text: mb.modelData.t }
                         MouseArea { id: mbm; anchors.fill: parent; hoverEnabled: true; onClicked: win.setMode(mb.modelData.m) }
                     }
                 }
@@ -455,6 +455,7 @@ PanelWindow {
                             required property int index
                             width: col.width
                             Text {
+                                textFormat: Text.PlainText
                                 visible: !!rr.modelData.section
                                 x: 10; height: 24
                                 verticalAlignment: Text.AlignVCenter
@@ -467,7 +468,11 @@ PanelWindow {
                                 width: col.width; height: rr.modelData.kind === "clip" ? 34 : 40
                                 radius: 10
                                 readonly property bool hl: win.sel === rr.index
-                                color: hl ? Theme.accent : "transparent"
+                                Accessible.role: Accessible.ListItem
+                                Accessible.name: rr.modelData.title + (rr.modelData.sub ? ", " + rr.modelData.sub : "")
+                                Accessible.selected: hl
+                                Accessible.onPressAction: win.open(rr.modelData)
+                                color: hl ? Theme.selection : "transparent"
                                 onHlChanged: if (hl) {
                                     const top = rr.y + rowRect.y
                                     if (top < flick.contentY) flick.contentY = top
@@ -491,10 +496,11 @@ PanelWindow {
                                     Glyph {
                                         anchors.centerIn: parent
                                         name: rr.modelData.kind === "calc" ? "function" : (rr.modelData.glyph || "app")
-                                        size: 16; color: rowRect.hl ? "white" : Theme.text
+                                        size: 16; color: rowRect.hl ? Theme.accentText : Theme.text
                                     }
                                 }
                                 Text {
+                                    textFormat: Text.PlainText
                                     x: 46; anchors.verticalCenter: parent.verticalCenter
                                     width: parent.width - 46 - sub.implicitWidth - 24
                                     text: rr.modelData.title
@@ -502,9 +508,10 @@ PanelWindow {
                                     maximumLineCount: 1
                                     font.family: Theme.font; font.pixelSize: rr.modelData.kind === "calc" ? 17 : 14
                                     font.weight: rr.modelData.kind === "calc" ? Font.DemiBold : Font.Normal
-                                    color: rowRect.hl ? "white" : Theme.text
+                                    color: rowRect.hl ? Theme.accentText : Theme.text
                                 }
                                 Text {
+                                    textFormat: Text.PlainText
                                     id: sub
                                     anchors.right: parent.right; anchors.rightMargin: 12
                                     anchors.verticalCenter: parent.verticalCenter
@@ -512,18 +519,35 @@ PanelWindow {
                                     elide: Text.ElideMiddle
                                     text: rr.modelData.sub || ""
                                     font.family: Theme.font; font.pixelSize: 12
-                                    color: rowRect.hl ? Qt.rgba(1, 1, 1, 0.8) : Theme.textSecondary
+                                    color: rowRect.hl ? Theme.accentText : Theme.textSecondary
                                 }
                                 MouseArea {
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    onEntered: win.sel = rr.index
+                                    onPositionChanged: win.sel = rr.index
                                     onClicked: win.open(rr.modelData)
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+
+        // nothing found is an answer too
+        Popover {
+            id: nothing
+            visible: win.results.length === 0 && (win.mode === "apps" && win.ql !== "" || win.mode === "actions" || win.mode === "files" && win.ql.length >= 2 && !findProc.running && !fileDebounce.running)
+                || win.mode === "emoji" && win.emojiHits.length === 0
+            y: pill.height + 10
+            width: parent.width; height: 60; radius: 22
+            tint: Theme.menu
+            Text {
+                textFormat: Text.PlainText
+                anchors.centerIn: parent; width: parent.width - 40
+                horizontalAlignment: Text.AlignHCenter; elide: Text.ElideMiddle
+                text: "No results for “" + win.q + "”"
+                font.family: Theme.font; font.pixelSize: 13; color: Theme.textSecondary
             }
         }
 
@@ -570,6 +594,7 @@ PanelWindow {
                                     color: seg.st === "loading" ? Theme.textTertiary : Theme.red
                                 }
                                 Text {
+                                    textFormat: Text.PlainText
                                     id: segText
                                     anchors.verticalCenter: parent.verticalCenter
                                     x: segDot.visible ? 25 : 13
@@ -615,6 +640,7 @@ PanelWindow {
                             width: clipCol.width
                             readonly property string thumb: win.thumbs[modelData.key] || ""
                             Text {
+                                textFormat: Text.PlainText
                                 visible: !!cr.modelData.section
                                 x: 10; height: 26
                                 verticalAlignment: Text.AlignBottom
@@ -628,7 +654,11 @@ PanelWindow {
                                 width: cr.width; height: 42
                                 radius: 10
                                 readonly property bool hl: win.sel === cr.index
-                                color: hl ? Theme.accent : "transparent"
+                                Accessible.role: Accessible.ListItem
+                                Accessible.name: cr.modelData.title + (cr.modelData.sub ? ", " + cr.modelData.sub : "")
+                                Accessible.selected: hl
+                                Accessible.onPressAction: win.open(cr.modelData)
+                                color: hl ? Theme.selection : "transparent"
                                 onHlChanged: if (hl) {
                                     const top = cr.y + crRect.y
                                     if (top < clipFlick.contentY) clipFlick.contentY = top
@@ -643,7 +673,7 @@ PanelWindow {
                                         visible: !cr.thumb
                                         anchors.centerIn: parent
                                         name: cr.modelData.img ? "camera" : "doc.on.clipboard"
-                                        size: 15; color: crRect.hl ? "white" : Theme.textSecondary
+                                        size: 15; color: crRect.hl ? Theme.accentText : Theme.textSecondary
                                     }
                                     Image {
                                         anchors.fill: parent
@@ -663,26 +693,28 @@ PanelWindow {
                                     }
                                 }
                                 Text {
+                                    textFormat: Text.PlainText
                                     x: 46; anchors.verticalCenter: parent.verticalCenter
                                     width: parent.width - 46 - crSub.width - 18
                                     text: cr.modelData.title
                                     elide: Text.ElideRight
                                     maximumLineCount: 1
                                     font.family: Theme.font; font.pixelSize: 13
-                                    color: crRect.hl ? "white" : Theme.text
+                                    color: crRect.hl ? Theme.accentText : Theme.text
                                 }
                                 Text {
+                                    textFormat: Text.PlainText
                                     id: crSub
                                     anchors.right: parent.right; anchors.rightMargin: 10
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: cr.modelData.sub
                                     font.family: Theme.font; font.pixelSize: 11
-                                    color: crRect.hl ? Qt.rgba(1, 1, 1, 0.8) : Theme.textSecondary
+                                    color: crRect.hl ? Theme.accentText : Theme.textSecondary
                                 }
                                 MouseArea {
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    onEntered: win.sel = cr.index
+                                    onPositionChanged: win.sel = cr.index
                                     onClicked: win.open(cr.modelData)
                                 }
                             }
@@ -697,6 +729,7 @@ PanelWindow {
                             readonly property string st: win.clipState[modelData.key] || "loading"
                             width: clipCol.width
                             Text {
+                                textFormat: Text.PlainText
                                 visible: win.clipFilter === "all"
                                 x: 10; height: 26
                                 verticalAlignment: Text.AlignBottom
@@ -706,6 +739,7 @@ PanelWindow {
                                 color: Theme.textSecondary
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 x: 10; height: 30
                                 verticalAlignment: Text.AlignVCenter
                                 width: parent.width - 20
@@ -719,6 +753,7 @@ PanelWindow {
                 }
             }
             Text {
+                textFormat: Text.PlainText
                 visible: win.results.length === 0 && win.clipMachines.length > 0 && (!!win.ql || win.clipQuiet.length === 0)
                 anchors.centerIn: clipFlick
                 text: win.ql ? "No Results" : "Clipboard history is empty"
@@ -796,12 +831,14 @@ PanelWindow {
                     x: 2; width: parent.width - 4
                     spacing: 2
                     Text {
+                        textFormat: Text.PlainText
                         width: parent.width; elide: Text.ElideRight
                         text: !pv.c ? "" : pv.c.img ? pv.c.fmt + " Image" : pv.c.bin ? "Data" : "Text"
                         font.family: Theme.font; font.pixelSize: 13; font.weight: Font.DemiBold
                         color: Theme.text
                     }
                     Text {
+                        textFormat: Text.PlainText
                         width: parent.width; elide: Text.ElideRight
                         text: !pv.c ? "" : (pv.c.img ? pv.c.w + " × " + pv.c.h + "  ·  " + pv.c.size + "  ·  " : "")
                               + (pv.c.machine === "local" ? "This Mac" : "From " + win.machineLabel(pv.c.machine))
@@ -809,6 +846,7 @@ PanelWindow {
                         color: Theme.textSecondary
                     }
                     Text {
+                        textFormat: Text.PlainText
                         width: parent.width; elide: Text.ElideRight
                         topPadding: 4
                         text: "↩ Copy to Clipboard" + (win.clipMachines.length > 1 ? "   ⇥ Next Machine" : "")
@@ -823,16 +861,26 @@ PanelWindow {
         // emoji grid
         Popover {
             id: emojiGrid
-            visible: win.mode === "emoji"
+            visible: win.mode === "emoji" && win.emojiHits.length > 0
             y: pill.height + 10
             width: parent.width
             height: Math.min(380, Math.ceil(win.emojiHits.length / 12) * 52 + 20)
             radius: 22
             tint: Theme.menu
             Flickable {
+                id: emojiFlick
                 anchors.fill: parent; anchors.margins: 10
                 contentHeight: grid.height
                 clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                Connections {
+                    target: win
+                    function onSelChanged() {
+                        if (win.mode !== "emoji") return
+                        const top = Math.floor(win.sel / 12) * 52
+                        emojiFlick.contentY = Math.max(0, Math.min(top, Math.max(emojiFlick.contentY, top + 52 - emojiFlick.height)))
+                    }
+                }
                 Grid {
                     id: grid
                     columns: 12
@@ -844,11 +892,14 @@ PanelWindow {
                             required property int index
                             width: (emojiGrid.width - 20) / 12; height: 52
                             radius: 10
-                            color: win.sel === index ? Theme.accent : "transparent"
-                            Text { anchors.centerIn: parent; text: em.modelData.e; font.pixelSize: 28 }
+                            color: win.sel === index ? Theme.selection : "transparent"
+                            Accessible.role: Accessible.Button
+                            Accessible.name: modelData.k
+                            Accessible.selected: win.sel === index
+                            Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: em.modelData.e; font.pixelSize: 28 }
                             MouseArea {
                                 anchors.fill: parent; hoverEnabled: true
-                                onEntered: win.sel = em.index
+                                onPositionChanged: win.sel = em.index
                                 onClicked: { Quickshell.execDetached(["sh", "-c", "wl-copy \"$1\"; sleep 0.15; wtype \"$1\"", "sh", em.modelData.e]); Shell.spotlightOpen = false }
                             }
                         }

@@ -42,6 +42,9 @@ PanelWindow {
         onPressed: Shell.closePopup()
     }
 
+    // keyboard walking needs the title positions: ask the bar to re-open at the next title
+    function walkTo(i) { Shell.walkRequest = i }
+
     Item {
         id: keys
         anchors.fill: parent
@@ -60,11 +63,15 @@ PanelWindow {
                     layer.walkTo(next)
                     ev.accepted = true
                 }
+            } else if (ev.key === Qt.Key_Down || ev.key === Qt.Key_Up) {
+                // panels: the arrows go from control to control like Tab
+                const at = layer.contentItem.Window.activeFocusItem || keys
+                const next = at.nextItemInFocusChain(ev.key === Qt.Key_Down)
+                if (next) next.forceActiveFocus(Qt.TabFocusReason)
+                ev.accepted = true
             }
         }
-    }
-    // keyboard walking needs the title positions: ask the bar to re-open at the next title
-    function walkTo(i) { Shell.walkRequest = i }
+        // the panel itself sits in here, so the keys it doesn't want end up above
 
     Loader {
         id: loader
@@ -94,8 +101,9 @@ PanelWindow {
         transformOrigin: Item.TopRight
         scale: isMenu || isNc ? 1 : grow + (1 - grow) * appear.value
         transform: Translate { x: loader.isNc ? (1 - appear.value) * (Motion.spec("notificationCenter.open").slide || 60) : 0 }
-        onLoaded: { if (isMenu) appear.jump(1); else appear.from(0) }
+        onLoaded: { if (!layer.menuItems.some(i => i.search)) keys.forceActiveFocus(); if (isMenu) appear.jump(1); else appear.from(0) }
         Spring { id: appear; target: 1; spec: Motion.spec(loader.isNc ? "notificationCenter.open" : "panel.open"); epsilon: 0.002 }
+    }
     }
 
     Component {
@@ -104,6 +112,8 @@ PanelWindow {
             items: layer.menuItems
             minWidth: Shell.popup === "apple" ? 230 : 200
             availRight: layer.width - 6
+            availBottom: layer.height - 6
+            maxHeight: layer.height - Theme.barHeight - 9
         }
     }
     Component { id: ccComp; ControlCenter {} }

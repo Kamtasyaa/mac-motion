@@ -10,6 +10,7 @@ import qs.widgets
 Item {
     id: root
     property real maxHeight: 900
+    property var opened: ({})           // app → its stack is spread out
     implicitWidth: 356
     implicitHeight: Math.min(maxHeight, flick.contentHeight + 4)
 
@@ -20,6 +21,20 @@ Item {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
+        // words over the windows: on glass of their own, or they vanish over a window of their colour
+        component Head: Rectangle {
+            property alias text: headText.text
+            property real maxWidth: 400
+            width: Math.min(maxWidth, headText.implicitWidth + 20); height: 24; radius: 12
+            color: Theme.popover
+            Text {
+                id: headText
+                textFormat: Text.PlainText
+                anchors.centerIn: parent
+                width: Math.min(implicitWidth, parent.maxWidth - 20); elide: Text.ElideRight
+                font.family: Theme.font; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.text
+            }
+        }
         Column {
             id: col
             width: root.width
@@ -28,18 +43,17 @@ Item {
             Item {
                 visible: Notifs.list.length > 0
                 width: parent.width; height: 24
-                Text {
-                    x: 8; anchors.verticalCenter: parent.verticalCenter
-                    text: "Notifications"
-                    font.family: Theme.fontDisplay; font.pixelSize: 15; font.weight: Font.Bold
-                    color: "white"
-                    layer.enabled: true
-                    layer.effect: MultiEffect { shadowEnabled: true; shadowBlur: 0.4; shadowColor: Qt.rgba(0, 0, 0, 0.5) }
-                }
+                Head { anchors.verticalCenter: parent.verticalCenter; text: "Notifications" }
                 Rectangle {
                     anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
                     width: clearText.implicitWidth + 18; height: 22; radius: 11
                     color: Theme.popover
+                    activeFocusOnTab: true
+                    Keys.onPressed: ev => { if ([Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter].includes(ev.key)) { Notifs.clearAll(); ev.accepted = true } }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Clear all notifications"
+                    Accessible.onPressAction: Notifs.clearAll()
+                    FocusRing {}
                     Text { id: clearText; anchors.centerIn: parent; text: "Clear All"; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.Medium; color: Theme.text }
                     MouseArea { anchors.fill: parent; onClicked: Notifs.clearAll() }
                 }
@@ -47,13 +61,44 @@ Item {
 
             Repeater {
                 model: Notifs.groups
-                NotificationCard {
+                Column {
+                    id: pile
                     required property var modelData
+                    readonly property bool open: modelData.items.length > 1 && !!root.opened[modelData.app]
                     width: col.width
-                    item: modelData.items[0]
-                    stackCount: modelData.items.length
+                    spacing: 8
+                    Item {
+                        visible: pile.open
+                        width: parent.width; height: 24
+                        Head { anchors.verticalCenter: parent.verticalCenter; maxWidth: parent.width - less.width - 16; text: pile.modelData.app }
+                        Rectangle {
+                            id: less
+                            anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
+                            width: lessText.implicitWidth + 18; height: 22; radius: 11
+                            color: Theme.popover
+                            function go() { const o = Object.assign({}, root.opened); delete o[pile.modelData.app]; root.opened = o }
+                            activeFocusOnTab: true
+                            Keys.onPressed: ev => { if ([Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter].includes(ev.key)) { go(); ev.accepted = true } }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: "Show less from " + pile.modelData.app
+                            FocusRing {}
+                            Text { id: lessText; anchors.centerIn: parent; text: "Show Less"; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.Medium; color: Theme.text }
+                            MouseArea { anchors.fill: parent; onClicked: less.go() }
+                        }
+                    }
+                    Repeater {
+                        model: pile.open ? pile.modelData.items : pile.modelData.items.slice(0, 1)
+                        NotificationCard {
+                            required property var modelData
+                            width: col.width
+                            item: modelData
+                            stackCount: pile.open ? 1 : pile.modelData.items.length
+                            onExpand: { const o = Object.assign({}, root.opened); o[pile.modelData.app] = true; root.opened = o }
+                        }
+                    }
                 }
             }
+            Head { visible: Notifs.list.length === 0; anchors.horizontalCenter: parent.horizontalCenter; text: "No Notifications" }
 
             // ---- widgets ----------------------------------------------------------------
             Row {
@@ -66,18 +111,21 @@ Item {
                         anchors.centerIn: parent
                         spacing: 2
                         Text {
+                            textFormat: Text.PlainText
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: Qt.formatDateTime(Clock.now, "HH:mm")
+                            text: Qt.formatDateTime(Clock.now, Settings.s.clock24 ? "HH:mm" : "h:mm")
                             font.family: Theme.fontRounded; font.pixelSize: 40; font.weight: Font.DemiBold
                             color: Theme.text
                         }
                         Text {
+                            textFormat: Text.PlainText
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: Qt.formatDateTime(Clock.now, "dddd")
                             font.family: Theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                            color: Theme.red
+                            color: Theme.redText
                         }
                         Text {
+                            textFormat: Text.PlainText
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: Qt.formatDateTime(Clock.now, "d MMMM yyyy")
                             font.family: Theme.font; font.pixelSize: 11
@@ -110,36 +158,28 @@ Item {
                                 Canvas {
                                     anchors.fill: parent
                                     property real lvl: bc.modelData.level
+                                    property bool dark: Theme.dark
                                     onLvlChanged: requestPaint()
+                                    onDarkChanged: requestPaint()
                                     onPaint: {
                                         const c = getContext("2d"); c.reset()
                                         c.lineWidth = 5; c.lineCap = "round"
                                         c.strokeStyle = Theme.dark ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.1)"
                                         c.beginPath(); c.arc(26, 26, 22, 0, Math.PI * 2); c.stroke()
-                                        c.strokeStyle = lvl <= 0.2 ? "#ff3b30" : "#34c759"
+                                        c.strokeStyle = String(lvl <= 0.2 ? Theme.red : Theme.green)
                                         c.beginPath(); c.arc(26, 26, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * lvl); c.stroke()
                                     }
                                 }
                                 Glyph { anchors.centerIn: parent; name: bc.modelData.charging ? "bolt.fill" : bc.modelData.glyph; size: 18; color: Theme.text }
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: Math.round(bc.modelData.level * 100) + "%"
                                 font.family: Theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: Theme.text
                             }
                         }
                     }
-                }
-            }
-
-            Item {
-                width: col.width; height: 30
-                Rectangle {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: ew.implicitWidth + 24; height: 26; radius: 13
-                    color: Theme.popover
-                    Glass { anchors.fill: parent; radius: parent.radius }
-                    Text { id: ew; anchors.centerIn: parent; text: "Edit Widgets"; font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Medium; color: Theme.text }
                 }
             }
         }

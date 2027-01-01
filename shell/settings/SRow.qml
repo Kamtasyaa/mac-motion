@@ -15,6 +15,21 @@ Item {
     default property alias trailing: right.data
     signal clicked()
     width: parent ? parent.width : 460
+    // the control in the row says the row's name to a screen reader
+    Component.onCompleted: { for (const c of right.children) if (c.label === "") c.label = Qt.binding(() => root.label) }
+    activeFocusOnTab: chevron
+    Keys.onPressed: ev => {
+        if (chevron && (ev.key === Qt.Key_Space || ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter)) { clicked(); ev.accepted = true }
+    }
+    Accessible.role: chevron ? Accessible.Button : Accessible.Row
+    Accessible.name: label + (sub ? ", " + sub : "")
+    Accessible.onPressAction: if (chevron) clicked()
+    Rectangle {
+        anchors.fill: parent; anchors.margins: 3; radius: 9
+        color: Theme.fill
+        visible: root.chevron && (over.containsMouse || root.activeFocus)
+        FocusRing { of: root; gap: -2 }
+    }
     height: Math.max(sub ? 50 : 40, right.childrenRect.height + 16)
 
     Rectangle {
@@ -32,6 +47,7 @@ Item {
         anchors.right: right.left; anchors.rightMargin: 10
         anchors.verticalCenter: parent.verticalCenter
         Text {
+            textFormat: Text.PlainText
             width: parent.width
             text: root.label
             elide: Text.ElideRight
@@ -39,6 +55,7 @@ Item {
             color: Theme.text
         }
         Text {
+            textFormat: Text.PlainText
             visible: root.sub !== ""
             width: parent.width
             text: root.sub
@@ -59,7 +76,7 @@ Item {
         anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
         name: "chevron.right"; size: 11; color: Theme.textTertiary
     }
-    MouseArea { anchors.fill: parent; z: -1; enabled: root.chevron; onClicked: root.clicked() }
+    MouseArea { id: over; anchors.fill: parent; z: -1; hoverEnabled: true; enabled: root.chevron; onClicked: root.clicked() }
     Rectangle {
         visible: !root.last
         anchors.bottom: parent.bottom

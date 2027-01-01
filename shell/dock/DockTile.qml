@@ -76,6 +76,8 @@ Item {
         bouncing = true
         bounceStop.restart()
     }
+    // without the jump (its switch, or Reduce Motion) the icon is dimmed while the app starts
+    readonly property bool still: !Settings.s.dockAnimateOpen || Motion.reduced
     function stopBounce() { bouncing = false; bounceStop.stop() }
     onRunningChanged: if (running) stopBounce()
     Timer { id: bounceStop; interval: 10000; onTriggered: tile.bouncing = false }
@@ -110,7 +112,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: bounce.lift
         // a restored window has left its tile: only the gap closes
-        opacity: tile.ghosted || tile.collapsed || tile.leaving && tile.minimizedWindow ? 0 : 1
+        opacity: tile.ghosted || tile.collapsed || tile.leaving && tile.minimizedWindow ? 0 : tile.bouncing && tile.still ? 0.5 : 1
         // a minimised window lands at full size; app icons grow and shrink with their gap
         scale: popSpring.value * (tile.minimizedWindow ? 1 : Math.min(1, tile.open))
         transformOrigin: Item.Bottom
@@ -119,7 +121,7 @@ Item {
 
         Bounce {
             id: bounce
-            bouncing: tile.bouncing
+            bouncing: tile.bouncing && !tile.still
             period: Motion.spec("dock.bounce").period || 0.6
             height: tile.baseSize * (Motion.spec("dock.bounce").height || 0.5)
         }
@@ -166,6 +168,17 @@ Item {
         }
     }
 
+    Accessible.role: Accessible.Button
+    Accessible.name: label + (minimizedWindow ? ", minimised" : running ? ", running" : "")
+    Accessible.onPressAction: activated(tile)
+    property bool keyed: false          // the arrows are on it (Super+F3)
+    Rectangle {
+        visible: tile.keyed
+        anchors.fill: iconBox; anchors.margins: -3
+        radius: 14; color: "transparent"
+        border.width: Theme.strong ? 3 : 2; border.color: Theme.accent
+    }
+
     // running indicator
     Rectangle {
         visible: tile.running && Settings.s.dockIndicators && !tile.collapsed
@@ -180,15 +193,17 @@ Item {
     Item {
         opacity: labelFade.value
         visible: opacity > 0
-        Spring { id: labelFade; target: mouse.containsMouse && !mouse.pressed && !tile.held && Shell.popup !== "ctx" ? 1 : 0; spec: Motion.spec("fade.quick"); epsilon: 0.005 }
+        Spring { id: labelFade; target: (mouse.containsMouse || tile.keyed) && !mouse.pressed && !tile.held && Shell.popup !== "ctx" ? 1 : 0; spec: Motion.spec("fade.quick"); epsilon: 0.005 }
         anchors.horizontalCenter: parent.horizontalCenter
         y: parent.height - tile.sz - height - 12
-        width: lbl.implicitWidth + 22
+        width: lbl.width + 22
         height: 26
         Popover { anchors.fill: parent; radius: 8; tint: Theme.menu; shadowStrength: 0.6 }
         Text {
+            textFormat: Text.PlainText
             id: lbl
             anchors.centerIn: parent
+            width: Math.min(implicitWidth, 320); elide: Text.ElideMiddle
             text: tile.label
             font.family: Theme.font; font.pixelSize: 13
             color: Theme.text

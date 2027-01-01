@@ -5,6 +5,8 @@
 #   orchard place <addr> <x> <y> <w> <h>        move/resize a window to fractions of its screen
 #                                               (-1 -1 -1 -1 = back to the size before)
 #   orchard power sleep|restart|shutdown|logout|lock
+#                                               restart, shutdown and logout close the apps first and stop
+#                                               if one stays open (--now: don't wait)
 #   orchard lock                               macOS lock screen (hyprlock)
 #   orchard screenshot screen|region|window [--clipboard]
 #   orchard record                             screen recording: starts, or stops the running one
@@ -14,10 +16,15 @@
 #   orchard glass build|on|off|status|stats    Liquid Glass refraction via the hyprglass plugin
 #                                               (opt-in; stats = GPU time per stage)
 #   orchard gather                             one Space per screen: pull every window onto it
-#   orchard fit                                (gather, then) pull floating windows back inside the usable area
+#   orchard fit                                (gather once per login, then) pull floating windows back inside the usable area
 #                                               (below the menu bar, above the Dock); shrink to 80 %
 #                                               the ones bigger than it. Runs at start + on window open
-#   orchard osd volume|brightness              show the HUD
+#   orchard osd volume|mic|brightness|keyboard show the HUD
+#   orchard idle [apply]                       dim, lock, display off, sleep on battery (hypridle), with the
+#                                               times from System Settings ▸ Lock Screen; apply = they changed
+#   orchard unbin <path…>                     put back what was moved to the Bin last, where it was
+#   orchard dim | undim                        darken the display before it locks, and back
+#   orchard sleep-on-battery                   suspend, unless the computer is plugged in
 #   orchard appearance light|dark              apply Light/Dark to GTK, Qt, icons, Hyprland, kitty
 #                                               and the app looks below
 #   orchard apps-look orchard|restore|status   Tahoe look for Vivaldi, Discord (Vencord) and Spotify
@@ -27,7 +34,25 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/orchard"
+RUN="${XDG_RUNTIME_DIR:-/tmp}"
 mkdir -p "$STATE"
+
+# one value from System Settings (settings.json), or the second word when it isn't there
+setting() {
+    python3 -I - "${XDG_CONFIG_HOME:-$HOME/.config}/orchard/settings.json" "$1" "${2:-}" <<'PY'
+import json, sys
+try: v = json.load(open(sys.argv[1])).get(sys.argv[2])
+except Exception: v = None
+print(sys.argv[3] if v is None or v == "" else str(v).lower() if isinstance(v, bool) else v)
+PY
+}
+
+# a file name that isn't taken yet: "name.png", "name (2).png" …
+free_name() { # path without extension, extension
+    local f="$1.$2" n=2
+    while [[ -e "$f" ]]; do f="$1 ($n).$2"; n=$((n + 1)); done
+    printf '%s' "$f"
+}
 
 # the session mac-motion was installed in still runs the shell of the other folder until the next login
 ipc() {
@@ -37,18 +62,35 @@ ipc() {
 
 lua() { hyprctl dispatch "$1" >/dev/null; }
 
+# Hyprland tells a window's size without its title bar, and doesn't tell which windows have one: the rules in
+# hypr/orchard.lua do ("bars-off-csd", and no_title_bar in host.lua). Python, put before place and fit
+TITLE_BAR='
+import json, os, re, subprocess
+def _read(p):
+    try: return open(p, encoding="utf-8").read()
+    except OSError: return ""
+_own = re.findall(r"\"bars-off-csd\".*?\"(\^.*?\$)\"", _read(os.environ["ORCHARD_LUA"]), re.S) + re.findall(r"^\s*no_title_bar\s*=\s*\"(.*?)\"", _read(os.environ["ORCHARD_HOST"]), re.M)
+def title_bar(c):
+    if any(re.search(p.replace("\\\\", "\\"), c["class"]) for p in _own): return 0
+    return 28 if "Hyprbar" in subprocess.run(["hyprctl", "decorations", "address:" + c["address"]], capture_output=True, text=True).stdout else 0
+'
+export ORCHARD_LUA="$REPO/hypr/orchard.lua" ORCHARD_HOST="${XDG_CONFIG_HOME:-$HOME/.config}/orchard/host.lua"
+
 place() {
     local addr="$1" fx="$2" fy="$3" fw="$4" fh="$5"
-    python3 - "$addr" "$fx" "$fy" "$fw" "$fh" "$STATE/geometry.json" <<'PY'
-import json, subprocess, sys
+    { echo "$TITLE_BAR"; cat; } <<'PY' | python3 - "$addr" "$fx" "$fy" "$fw" "$fh" "$STATE/geometry.json"
+import sys
 addr, fx, fy, fw, fh, store = sys.argv[1], *map(float, sys.argv[2:6]), sys.argv[6]
 j = lambda *a: json.loads(subprocess.run(["hyprctl", *a, "-j"], capture_output=True, text=True).stdout)
 if addr == "active": addr = j("activewindow").get("address", "")
-c = next((c for c in j("clients") if c["address"] == addr), None)
+clients = j("clients")
+c = next((c for c in clients if c["address"] == addr), None)
 if not c: sys.exit(0)
 m = next(m for m in j("monitors") if m["id"] == c["monitor"])
 try: saved = json.load(open(store))
 except Exception: saved = {}
+live = {c["address"] for c in clients}      # a closed window's address can come back as another window's
+saved = {a: g for a, g in saved.items() if a in live}
 sel = f'window = "address:{addr}"'
 def run(s): subprocess.run(["hyprctl", "dispatch", s], capture_output=True)
 if fx < 0:
@@ -67,7 +109,9 @@ else:
     y = round(ay + fy * ah + (gap if fy > 0 else 0))
     w = round(fw * aw - (gap if fx > 0 else 0) - (gap if fx + fw < 1 else 0))
     h = round(fh * ah - (gap if fy > 0 else 0) - (gap if fy + fh < 1 else 0))
-json.dump(saved, open(store, "w"))
+    bar = title_bar(c); y += bar; h -= bar      # the bar stays clear of the menu bar, buttons and all
+with open(store + ".new", "w") as f: json.dump(saved, f)
+os.replace(store + ".new", store)
 if c.get("fullscreen"): run(f'hl.dsp.window.fullscreen({{ mode = "maximized", action = "unset", {sel} }})')
 if not c["floating"]: run(f'hl.dsp.window.float({{ action = "enable", {sel} }})')
 run(f'hl.dsp.window.resize({{ x = {w}, y = {h}, {sel} }})')
@@ -92,8 +136,7 @@ PY
 }
 
 fit() { # floating windows bigger than (or hanging off) the usable area: 80 % of it, centred
-    python3 - <<'PY'
-import json, subprocess
+    { echo "$TITLE_BAR"; cat; } <<'PY' | python3 -
 j = lambda *a: json.loads(subprocess.run(["hyprctl", *a, "-j"], capture_output=True, text=True).stdout)
 def run(s): subprocess.run(["hyprctl", "dispatch", s], capture_output=True)
 mons = {m["id"]: m for m in j("monitors")}
@@ -106,6 +149,7 @@ for c in j("clients"):
     l, t, r, b = m.get("reserved", [0, 0, 0, 0])
     ax, ay, aw, ah = m["x"] + l, m["y"] + t, mw - l - r, mh - t - b
     (x, y), (w, h) = c["at"], c["size"]
+    bar = title_bar(c); ay += bar; ah -= bar
     if w <= aw and h <= ah and x >= ax and y >= ay and x + w <= ax + aw and y + h <= ay + ah: continue
     sel = f'window = "address:{c["address"]}"'
     if w <= aw and h <= ah:   # fits, just hangs off the edge / under the menu bar: slide it in
@@ -115,6 +159,14 @@ for c in j("clients"):
     run(f'hl.dsp.window.resize({{ x = {nw}, y = {nh}, {sel} }})')
     run(f'hl.dsp.window.move({{ x = {ax + (aw - nw) // 2}, y = {ay + (ah - nh) // 2}, {sel} }})')
 PY
+}
+
+# once per login: the shell also restarts on its own (an update, a crash), and the user's Spaces stay then
+gather_once() {
+    local mark="$RUN/orchard-gathered" sig="${HYPRLAND_INSTANCE_SIGNATURE:-}"
+    [[ -n "$sig" && "$(cat "$mark" 2>/dev/null)" == "$sig" ]] && return 0
+    gather
+    printf '%s' "$sig" > "$mark"
 }
 
 build_plugins() { # hyprbars (hyprwm/hyprland-plugins, pinned for this Hyprland) + orchard-snap
@@ -180,23 +232,34 @@ lock() {
     pidof hyprlock >/dev/null && return 0
     local conf="$STATE/hyprlock.conf" wp avatar name mode
     mode="$(cat "$STATE/appearance" 2>/dev/null || echo light)"
-    wp="$(python3 -c 'import json,os
-try: print(json.load(open(os.path.expanduser("~/.config/orchard/settings.json"))).get("wallpaper") or "")
-except Exception: print("")')"
+    wp="$(setting wallpaper)"
     [[ -n "$wp" && -f "$wp" ]] || wp="${XDG_DATA_HOME:-$HOME/.local/share}/orchard/wallpapers/MacTahoe-$([[ $mode == dark ]] && echo night || echo day).jpeg"
     avatar="$HOME/.face"
     [[ -f "$avatar" ]] || avatar="$(make_avatar)"
-    name="$(getent passwd "$USER" | cut -d: -f5 | cut -d, -f1)"; [[ -n "$name" ]] || name="$USER"
-    sed -e "s|@WALLPAPER@|$wp|" -e "s|@AVATAR@|$avatar|" -e "s|@NAME@|$name|" "$REPO/hypr/hyprlock.conf.in" > "$conf"
-    if [[ "${1:-}" == --immediate ]]; then hyprlock -c "$conf" --immediate
-    else hyprlock -c "$conf"; fi
+    name="$(getent passwd "$(id -u)" | cut -d: -f5 | cut -d, -f1)" || name=""
+    [[ -n "$name" ]] || name="$(id -un)"
+    python3 -I - "$REPO/hypr/hyprlock.conf.in" "$conf" "$wp" "$avatar" "$name" \
+        "$([[ "$(setting clock24 true)" == false ]] && echo '%-I:%M' || echo '%H:%M')" <<'PY' || rm -f "$conf"
+import html, os, sys
+src, out, wp, avatar, name, clock = sys.argv[1:]
+esc = lambda v: v.replace("#", "##")         # hyprlock reads a single # as a comment
+text = open(src).read()
+for key, value in (("@WALLPAPER@", esc(wp)), ("@AVATAR@", esc(avatar)), ("@NAME@", esc(html.escape(name, quote=False))), ("@CLOCK@", clock)):
+    text = text.replace(key, value)
+with open(out + ".new", "w") as f: f.write(text)
+os.replace(out + ".new", out)
+PY
+    # whatever went wrong above, the screen locks: without our file hyprlock uses its own look
+    local args=(); [[ -s "$conf" ]] && args=(-c "$conf")
+    [[ "${1:-}" != --immediate ]] || args+=(--grace 0)     # 0.9.8 refuses its own old word for it, and doesn't lock
+    hyprlock "${args[@]}" || hyprlock
 }
 
 # a grey initials circle (Users & Groups' default) when there is no ~/.face
 make_avatar() {
     local out="$STATE/avatar.png"
     [[ -f "$out" ]] && { echo "$out"; return; }
-    python3 -I - "$out" "${USER:0:1}" <<'PY' 2>/dev/null || echo ""
+    python3 -I - "$out" "$(id -un | cut -c1)" <<'PY' 2>/dev/null || echo ""
 import sys
 from PIL import Image, ImageDraw, ImageFont
 out, ch = sys.argv[1], sys.argv[2].upper()
@@ -216,15 +279,98 @@ print(out)
 PY
 }
 
+# Asks every app to close and waits; prints the names of the ones still open at the end.
+close_apps() { # seconds
+    python3 - "$1" <<'PY'
+import json, subprocess, sys, time
+def windows():
+    out = subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True).stdout
+    return [c for c in json.loads(out or "[]") if c["mapped"] and "quickshell" not in c["class"].lower()]
+for c in windows():
+    subprocess.run(["hyprctl", "dispatch", f'hl.dsp.window.close({{ window = "address:{c["address"]}" }})'], capture_output=True)
+end = time.monotonic() + float(sys.argv[1])
+while (left := windows()) and time.monotonic() < end: time.sleep(0.25)
+seen = dict.fromkeys((c["class"] or c["title"] or "An app").split(".")[-1].capitalize() for c in left)
+print(", ".join(seen))
+PY
+}
+
 power() {
+    local verb noun left
     case "$1" in
-        sleep)    systemctl suspend ;;
+        sleep)    systemctl suspend; return ;;
+        lock)     lock & disown; return ;;
+        restart)  verb="Restart" noun="Restart" ;;
+        shutdown) verb="Shut Down" noun="Shutdown" ;;
+        logout)   verb="Log Out" noun="Logout" ;;
+        *) echo "orchard power: sleep|restart|shutdown|logout|lock" >&2; exit 1 ;;
+    esac
+    if [[ "${2:-}" != --now ]]; then
+        trap '' HUP          # the terminal this was typed in closes too
+        left="$(close_apps "${ORCHARD_CLOSE_WAIT:-20}")" || left=""
+        if [[ -n "$left" ]]; then
+            # an app is asking about unsaved work: nothing is thrown away unless the user says so
+            [[ "$(timeout 600 notify-send -u critical -a "$verb" -i system-shutdown -A "now=$verb Anyway" \
+                "$noun was interrupted" "Still open: $left. Finish there, then try again." 2>/dev/null)" == now ]] || return 0
+        fi
+    fi
+    case "$1" in
         restart)  systemctl reboot ;;
         shutdown) systemctl poweroff ;;
         logout)   lua 'hl.dsp.exit()' ;;
-        lock)     lock & disown ;;
-        *) echo "orchard power: sleep|restart|shutdown|logout|lock" >&2; exit 1 ;;
     esac
+}
+
+# ---- away from the computer -----------------------------------------------------------------------
+# hypridle with the times from System Settings ▸ Lock Screen (0 = never)
+idle_conf() {
+    local lock off out="$STATE/hypridle.conf"
+    lock="$(setting lockAfterMinutes 5)"; off="$(setting displayOffMinutes 10)"
+    [[ "$lock" =~ ^[0-9]+$ ]] || lock=5
+    [[ "$off" =~ ^[0-9]+$ ]] || off=10
+    python3 -I - "$REPO/hypr/hypridle.conf" "$out" "$lock" "$off" <<'PY'
+import os, sys
+src, out, lock, off = sys.argv[1], sys.argv[2], int(sys.argv[3]) * 60, int(sys.argv[4]) * 60
+def block(timeout, do, undo=None):
+    return f"\nlistener {{\n    timeout = {timeout}\n    on-timeout = {do}\n" + (f"    on-resume = {undo}\n" if undo else "") + "}\n"
+text = open(src).read()
+first = min([t for t in (lock, off) if t], default=0)
+if first: text += block(first - 30, "$HOME/.local/bin/orchard dim", "$HOME/.local/bin/orchard undim")
+if lock: text += block(lock, "loginctl lock-session")
+if off: text += block(off, """hyprctl dispatch 'hl.dsp.dpms({ action = "off" })'""", """hyprctl dispatch 'hl.dsp.dpms({ action = "on" })'""")
+text += block(max(1800, lock + 60, off + 60), "$HOME/.local/bin/orchard sleep-on-battery")
+with open(out + ".new", "w") as f: f.write(text)
+os.replace(out + ".new", out)
+PY
+    echo "$out"
+}
+
+bl() { brightnessctl -q -c backlight "$@"; }
+
+# half as bright, and never brighter than it was
+dim() {
+    local cur
+    cur="$(brightnessctl -c backlight get 2>/dev/null)" || return 0
+    [[ "$cur" =~ ^[0-9]+$ ]] && ((cur > 1)) || return 0
+    printf '%s %s' "$cur" "$((cur / 2))" > "$RUN/orchard-dim"
+    bl set "$((cur / 2))"
+}
+
+undim() { # only if nobody set the brightness meanwhile
+    local was low now
+    read -r was low < "$RUN/orchard-dim" 2>/dev/null || [[ -n "${was:-}" ]] || return 0
+    rm -f "$RUN/orchard-dim"
+    now="$(brightnessctl -c backlight get 2>/dev/null)" || return 0
+    [[ "$now" != "$low" ]] || bl set "$was"
+}
+
+sleep_on_battery() { # a desktop has no battery; a mouse's own battery (scope Device) doesn't count
+    local d="${ORCHARD_POWER_SUPPLY:-/sys/class/power_supply}" b
+    for b in "$d"/*; do
+        [[ "$(cat "$b/type" 2>/dev/null)" == Battery && "$(cat "$b/scope" 2>/dev/null)" != Device ]] || continue
+        [[ "$(cat "$b/status" 2>/dev/null)" == Discharging ]] && { systemctl suspend; return; }
+    done
+    return 0
 }
 
 sound() {
@@ -243,15 +389,13 @@ sound() {
     elif command -v paplay >/dev/null; then paplay "$f" >/dev/null 2>&1 & fi
 }
 
+shot_failed() { notify-send -a "Screenshot" -i dialog-warning "The screenshot wasn’t taken" "$1" || true; }
+
 screenshot() {
     local mode="$1" clip=0 dir file geom
     [[ "${2:-}" == "--clipboard" ]] && clip=1
-    dir="$(python3 -c 'import json,os,sys;p=os.path.expanduser("~/.config/orchard/settings.json")
-try: print(os.path.expanduser(json.load(open(p)).get("screenshotDir") or ""))
-except Exception: print("")')"
+    dir="$(setting screenshotDir)"; dir="${dir/#\~/$HOME}"
     [[ -n "$dir" ]] || dir="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
-    mkdir -p "$dir"
-    file="$dir/Screenshot $(date '+%Y-%m-%d at %H.%M.%S').png"
     case "$mode" in
         screen) geom="$(hyprctl monitors -j | python3 -c 'import sys,json
 m=next(m for m in json.load(sys.stdin) if m["focused"]); s=m["scale"]
@@ -267,10 +411,15 @@ for c in json.load(sys.stdin):
     [[ -n "$geom" ]] || exit 0
     sleep 0.05
     if ((clip)); then
-        grim -g "$geom" - | wl-copy -t image/png
+        if ! grim -g "$geom" - | wl-copy -t image/png; then shot_failed "It couldn’t be copied."; return 1; fi
         sound screenshot
     else
-        grim -g "$geom" "$file"
+        mkdir -p "$dir" 2>/dev/null || true
+        file="$(free_name "$dir/Screenshot $(date '+%Y-%m-%d at %H.%M.%S')" png)"
+        if ! grim -g "$geom" "$file" 2>/dev/null; then
+            rm -f "$file"
+            shot_failed "It couldn’t be saved in ${dir/#$HOME/\~}. Check that the folder can be written to and the disk isn’t full."; return 1
+        fi
         wl-copy -t image/png < "$file" || true   # like Windows: on the clipboard too
         sound screenshot
         ipc shot thumb "$file"
@@ -289,11 +438,15 @@ record() {
         notify-send -a "Screen Recording" "Screen recording needs wf-recorder" "sudo pacman -S wf-recorder" || true; return 1
     fi
     dir="$(xdg-user-dir VIDEOS 2>/dev/null || echo "$HOME/Videos")"; mkdir -p "$dir"
-    file="$dir/Screen Recording $(date '+%Y-%m-%d at %H.%M.%S').mp4"
+    file="$(free_name "$dir/Screen Recording $(date '+%Y-%m-%d at %H.%M.%S')" mp4)"
     out="$(hyprctl monitors -j | python3 -c 'import sys,json
 print(next(m["name"] for m in json.load(sys.stdin) if m["focused"]))')"
     wf-recorder -o "$out" -x yuv420p -p preset=veryfast -p crf=20 -f "$file" </dev/null >"$STATE/record.log" 2>&1 &
     pid=$!; echo "$pid" >"$pidf"
+    # the display neither dims nor locks in the middle of a recording
+    if command -v systemd-inhibit >/dev/null; then
+        systemd-inhibit --what=idle --who=orchard --why="Screen recording" tail --pid="$pid" -f /dev/null >/dev/null 2>&1 &
+    fi
     ipc shell recording true
     wait "$pid" || rc=$?
     rm -f "$pidf"
@@ -382,7 +535,8 @@ gtk4_css() { # the theme's gtk-4.0 folder
 
 # Light/Dark everywhere outside the shell (the shell calls this when its appearance changes).
 appearance() {
-    local mode="$1" scheme gtk icons
+    local mode="${1:-}" scheme gtk icons
+    [[ "$mode" == light || "$mode" == dark ]] || { echo "orchard appearance light|dark" >&2; return 1; }
     echo "$mode" > "$STATE/appearance"
     # only touch the system look while orchard is the active rice
     [[ "$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/rice/active" 2>/dev/null)" == orchard ]] || return 0
@@ -405,7 +559,7 @@ appearance() {
     local kt="$REPO/kitty/$mode.conf"
     if [[ -f "$kt" ]]; then
         ln -sfn "$kt" "$STATE/kitty-theme.conf"
-        for s in /tmp/orchard-kitty-*; do [[ -S "$s" ]] && kitty @ --to "unix:$s" set-colors -a -c "$kt" >/dev/null 2>&1 || true; done
+        for s in "$RUN"/orchard-kitty-* /tmp/orchard-kitty-*; do [[ -S "$s" ]] && kitty @ --to "unix:$s" set-colors -a -c "$kt" >/dev/null 2>&1 || true; done
     fi
     # Vivaldi, Discord, Spotify
     apps_look_bg orchard
@@ -572,6 +726,28 @@ apps_look() {
 # the shell and rice call this: don't make them wait for pattern / spicetify
 apps_look_bg() { mkdir -p "$AL"; setsid -f "$REPO/bin/orchard" apps-look "$1" >>"$AL/log" 2>&1 </dev/null; }
 
+# put back what was moved to the Bin last, each where it was; never over something that is there now
+unbin() {
+    python3 - "$@" <<'PY'
+import configparser, os, pathlib, sys, urllib.parse
+bin_ = pathlib.Path(os.environ.get("XDG_DATA_HOME") or pathlib.Path.home() / ".local/share") / "Trash"
+found = {}
+for i in (bin_ / "info").glob("*.trashinfo"):
+    c = configparser.RawConfigParser()
+    try: c.read(i, encoding="utf-8"); e = c["Trash Info"]; p = urllib.parse.unquote(e["Path"]); d = e.get("DeletionDate", "")
+    except (configparser.Error, KeyError, UnicodeError, OSError): continue
+    f = bin_ / "files" / i.name[:-len(".trashinfo")]
+    if os.path.lexists(f) and (d, i.stat().st_mtime) > found.get(p, (("", 0),))[0]: found[p] = ((d, i.stat().st_mtime), f, i)
+left = 0
+for p in sys.argv[1:]:
+    if p not in found or os.path.lexists(p): left += 1; continue
+    _, f, i = found[p]
+    try: os.makedirs(os.path.dirname(p), exist_ok=True); os.rename(f, p); i.unlink()
+    except OSError as e: print(e, file=sys.stderr); left += 1
+sys.exit(left > 0)
+PY
+}
+
 # Spotlight file search: plocate (fast, if its database exists), else fd, else find.
 find_files() {
     local q="$1"
@@ -623,21 +799,27 @@ case "$cmd" in
     screenshot) screenshot "$@" ;;
     record)     record ;;
     quit-app)   quit_app ;;
-    fit)        gather; fit ;;
+    fit)        gather_once; fit ;;
     gather)     gather ;;
     build-plugins) build_plugins ;;
     glass)      glass "$@" ;;
     look-apply) look_apply ;;
     windows)    windows "$1" ;;
     find)       find_files "$*" ;;
+    unbin)      unbin "$@" ;;
     clip-list)  cliphist list 2>/dev/null | head -60 ;;
     clip-copy)  printf '%s' "$1" | cliphist decode | wl-copy ;;
     shell)      exec "$REPO/bin/orchard-qs" -p "$REPO/shell" -n ;;
-    idle)       exec hypridle -c "$REPO/hypr/hypridle.conf" ;;
+    idle)       if [[ "${1:-}" == apply ]]; then systemctl --user try-restart orchard-idle.service
+                else conf="$(idle_conf)"; exec hypridle -c "$conf"; fi ;;
+    dim)        dim ;;
+    undim)      undim ;;
+    sleep-on-battery) sleep_on_battery ;;
     osd)        ipc osd "$1" ;;
     appearance) appearance "$@" ;;
     apps-look)  apps_look "$@" ;;
     leave)      windows restore; apps_look_bg restore
+                rm -f "$RUN/orchard-gathered"
                 rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/fontconfig/conf.d/50-orchard.conf" ;;
-    *) sed -n '2,13p' "$0"; exit 1 ;;
+    *) sed -n '2,/^set -/{/^#/s/^# \{0,1\}//p}' "$0"; [[ "$cmd" == help || "$cmd" == --help || "$cmd" == -h ]] || exit 1 ;;
 esac

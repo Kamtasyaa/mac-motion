@@ -19,6 +19,9 @@ Item {
     G { name: "switcherCancel"; onPressed: { if (Shell.switcherOpen) Shell.switcherOpen = false; else Shell.closeAll() } }
     G { name: "forceQuit";      onPressed: { Shell.closeAll(); Shell.forceQuitOpen = true } }
     G { name: "logout";         onPressed: Shell.confirm("logout") }
+    G { name: "settings";       onPressed: Shell.openSettings("") }
+    G { name: "dockKeys";       onPressed: { const on = !Shell.dockKeys; Shell.closeAll(); Shell.dockKeys = on } }
+    G { name: "menuBar";        onPressed: Shell.focusMenuBar() }
     G { name: "toggleDock";     onPressed: Settings.s.dockAutohide = !Settings.s.dockAutohide }
     G { name: "screenshotBar";  onPressed: { Shell.closeAll(); Shell.screenshotBarOpen = true } }
     G { name: "hideApp";        onPressed: Wm.hideApp("") }
@@ -34,8 +37,19 @@ Item {
         if (Settings.loaded) Quickshell.execDetached([Shell.bin + "orchard", "appearance", Theme.dark ? "dark" : "light"])
     }
     Connections { target: Theme; function onDarkChanged() { applyAppearance() } }
-    Connections { target: Settings; function onLoadedChanged() { applyAppearance() } }
+    Connections { target: Settings; function onLoadedChanged() { idleSeen = idle; applyAppearance() } }
     Component.onCompleted: applyAppearance()
+
+    // the switches Hyprland has a part in: window edges, title bars, double-click (hypr/orchard.lua)
+    readonly property string look: "orchard_settings({ increaseContrast = " + Settings.s.increaseContrast + ", reduceTransparency = " + Settings.s.reduceTransparency
+        + ", doubleClickZoom = " + Settings.s.doubleClickZoom + ", shakePointer = " + Settings.s.shakePointer + " })"
+    onLookChanged: if (Settings.loaded) Quickshell.execDetached(["hyprctl", "eval", look])
+
+    // Lock Screen's times: hypridle starts again with them, once the sliders are still
+    readonly property string idle: Settings.s.lockAfterMinutes + " " + Settings.s.displayOffMinutes
+    property string idleSeen: ""
+    onIdleChanged: if (Settings.loaded) { if (idleSeen) idleLater.restart(); idleSeen = idle }
+    Timer { id: idleLater; interval: 1500; onTriggered: Quickshell.execDetached([Shell.bin + "orchard", "idle", "apply"]) }
 
     // Reduce Motion for Hyprland's own part (windows, Spaces). Only says something once it was switched on:
     // otherwise the config decides

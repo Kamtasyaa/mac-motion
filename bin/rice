@@ -225,7 +225,8 @@ hook() {
             echo "hook installed (backup: $HYPR.pre-rice)" ;;
         remove)
             check_hook || return 0
-            grep -vF 'rice/hook.lua' "$HYPR" > "$HYPR.tmp" && mv "$HYPR.tmp" "$HYPR"
+            # written into, not replaced: hyprland.lua may be a link into someone's dotfiles
+            { grep -vF 'rice/hook.lua' "$HYPR" || true; } > "$HYPR.tmp" && cat "$HYPR.tmp" > "$HYPR" && rm -f "$HYPR.tmp"
             echo "hook removed" ;;
         *) echo "rice hook install|check|remove" >&2; exit 1 ;;
     esac

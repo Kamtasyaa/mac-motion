@@ -20,10 +20,11 @@ Singleton {
     readonly property var screenReaders: Pipewire.linkGroups.values
         .filter(g => g.source && g.target && /xdg-desktop-portal/i.test(g.source.name)).map(g => g.target.name)
     readonly property bool screenShared: screenReaders.some(name => !root.recorders.test(name))
-    // apps whose banners stay quiet while the screen is shared (they still land in Notification Center)
+    // no banner in front of an audience: not for anything but an emergency (they still land in
+    // Notification Centre)
     function hiddenWhileSharing(n) {
         if (!Settings.s.hideChatWhenSharing || !root.screenShared) return false
-        return /^(discord|vesktop|webcord|vencord)/i.test(n.desktopEntry || n.appName || "")
+        return n.urgency !== NotificationUrgency.Critical
     }
 
     function appIcon(n) {
@@ -52,10 +53,12 @@ Singleton {
                 time: new Date(), urgency: n.urgency,
                 actions: n.actions
             }
-            root.list = [item].concat(root.list.filter(x => x.id !== n.id)).slice(0, 80)
+            const all = [item].concat(root.list.filter(x => x.id !== n.id))
+            root.list = all.slice(0, 80)
+            for (const old of all.slice(80)) try { old.n.expire() } catch (e) {}       // its app hears that it is gone
             if ((!Settings.s.doNotDisturb || n.urgency === NotificationUrgency.Critical) && !root.hiddenWhileSharing(n)) {
                 root.banners = [n.id].concat(root.banners.filter(x => x !== n.id)).slice(0, 4)
-                Shell.sound("message")
+                if (Settings.s.notificationSounds) Quickshell.execDetached([Shell.bin + "orchard", "sound", n.urgency === NotificationUrgency.Critical ? "alert" : "message"])
             }
             n.closed.connect(() => root.forget(n.id))
         }
@@ -102,6 +105,6 @@ Singleton {
         if (s < 60) return "now"
         if (s < 3600) return Math.floor(s / 60) + "m ago"
         if (s < 86400) return Math.floor(s / 3600) + "h ago"
-        return Qt.formatDate(d, "ddd")
+        return Qt.formatDate(d, s < 7 * 86400 ? "dddd" : "d MMMM")
     }
 }

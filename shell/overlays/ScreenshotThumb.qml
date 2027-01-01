@@ -36,7 +36,8 @@ PanelWindow {
             hide.restart()
         }
     }
-    Timer { id: hide; interval: 5000; onTriggered: win.shown = false }
+    // it waits while the pointer is on it
+    Timer { id: hide; interval: 5000; onTriggered: if (over.hovered) restart(); else win.shown = false }
     Spring { id: xSpring; initial: 270; target: win.shown ? 260 - card.width - 16 : 270; spec: Motion.spec("thumb.slide"); epsilon: 0.3 }
 
     Rectangle {
@@ -58,6 +59,9 @@ PanelWindow {
             sourceSize: Qt.size(400, 400)
             asynchronous: true
         }
+        HoverHandler { id: over }
+        Accessible.role: Accessible.Button
+        Accessible.name: "Screenshot saved. Open it"
         // stuck to the pointer; thrown to the right (or past half-way) it leaves with that speed
         DragHandler {
             id: swipe

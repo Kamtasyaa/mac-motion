@@ -106,11 +106,28 @@ do
     local f = io.open((os.getenv("XDG_STATE_HOME") or (HOME .. "/.local/state")) .. "/orchard/appearance")
     if f then DARK = f:read("l") == "dark"; f:close() end
 end
+-- The switches of System Settings that reach into Hyprland: read here from settings.json, and told live by
+-- the shell (Globals.qml) through orchard_settings().
+local LOOK = { increaseContrast = false, reduceTransparency = false, doubleClickZoom = true, shakePointer = true }
+do
+    local f = io.open((os.getenv("XDG_CONFIG_HOME") or (HOME .. "/.config")) .. "/orchard/settings.json")
+    local text = f and f:read("a") or ""
+    if f then f:close() end
+    for k in pairs(LOOK) do
+        local v = text:match('"' .. k .. '"%s*:%s*(%a+)')
+        if v then LOOK[k] = v == "true" end
+    end
+end
 local followers = {}
 local function follow(fn) followers[#followers + 1] = fn; fn(DARK) end
-function orchard_appearance(mode) for _, fn in ipairs(followers) do fn(mode == "dark") end end
+local function tell_all() for _, fn in ipairs(followers) do fn(DARK) end end
+function orchard_appearance(mode) DARK = mode == "dark"; tell_all() end
+function orchard_look(k) return LOOK[k] end          -- for mac-motion.lua, which is a file of its own
+orchard_follow = follow
+function orchard_settings(t) for k, v in pairs(t) do LOOK[k] = v end tell_all() end
 follow(function(dark)
-    local edge = dark and "rgba(ffffff26)" or "rgba(00000033)"
+    -- under Increase Contrast the edge of a window is a line, not a hint
+    local edge = LOOK.increaseContrast and (dark and "rgba(ffffff8c)" or "rgba(0000008c)") or dark and "rgba(ffffff26)" or "rgba(00000033)"
     hl.config({ general = { col = { active_border = edge, inactive_border = edge } } })
 end)
 
@@ -494,7 +511,6 @@ if exists(PLUGIN_DIR .. "hyprbars.so") and pcall(hl.plugin.load, PLUGIN_DIR .. "
         bar_part_of_window         = true,
         bar_precedence_over_border = true,
         icon_on_hover              = true,
-        on_double_click            = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized" })']],   -- becomes a Mac zoom (window.fullscreen hook)
         bar_blur                   = true,   -- only bars with a translucent colour blur (the glass ones below)
     } } })
     follow(function(dark)
@@ -502,23 +518,19 @@ if exists(PLUGIN_DIR .. "hyprbars.so") and pcall(hl.plugin.load, PLUGIN_DIR .. "
             bar_color             = dark and "rgb(2c2c2e)" or "rgb(ececec)",
             ["col.text"]          = dark and "rgb(dcdcdc)" or "rgb(4d4d4d)",
             inactive_button_color = dark and "rgb(4b4b4d)" or "rgb(d1d1d1)",
+            -- becomes a Mac zoom (window.fullscreen hook); `true` = the command that does nothing
+            on_double_click       = LOOK.doubleClickZoom and [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized" })']] or "true",
         } } })
         -- hyprbars keeps the drawn title until it changes; a new colour from a rule makes it draw again
         hl.window_rule({ name = "bars-title", match = { class = ".*" },
             ["hyprbars:title_color"] = dark and "rgb(dcdcdc)" or "rgb(4d4d4d)" })
     end)
     -- glass apps (Terminal, hearth): the bar takes the body's translucent colour, so bar + body are one slab
-    local solid = false
-    do
-        local sf = io.open((os.getenv("XDG_CONFIG_HOME") or (HOME .. "/.config")) .. "/orchard/settings.json")
-        if sf then solid = (sf:read("a") or ""):find('"reduceTransparency"%s*:%s*true') ~= nil; sf:close() end
-    end
-    if not solid then
-        follow(function(dark)
-            hl.window_rule({ name = "bars-glass-apps", match = { class = "^(kitty|dev\\.hearth\\.Hearth)$" },
-                ["hyprbars:bar_color"] = dark and "rgba(1e1e1ec7)" or "rgba(ffffffc7)" })
-        end)
-    end
+    follow(function(dark)
+        local solid = LOOK.reduceTransparency or LOOK.increaseContrast
+        hl.window_rule({ name = "bars-glass-apps", match = { class = "^(kitty|dev\\.hearth\\.Hearth)$" },
+            ["hyprbars:bar_color"] = solid and (dark and "rgb(1e1e1e)" or "rgb(ffffff)") or dark and "rgba(1e1e1ec7)" or "rgba(ffffffc7)" })
+    end)
     -- traffic lights, left to right: close · minimise · full screen
     local function button(color, icon, action)
         hl.plugin.hyprbars.add_button({ bg_color = color, fg_color = "rgba(00000099)", size = 12, icon = icon, action = action })
@@ -665,6 +677,9 @@ hl.bind("CTRL + SHIFT + escape", global("forceQuit"))                    -- Ctrl
 hl.bind("CTRL + ALT + Delete",  global("logout"))                        -- Ctrl+Alt+Del log out…
 hl.bind("SUPER + L",            sh(orch .. "lock"))                      -- Super+L lock
 hl.bind("SUPER + S",            global("spotlight"))                     -- Super+S Spotlight (search)
+hl.bind("SUPER + comma",        global("settings"))                      -- Super+, System Settings
+hl.bind("SUPER + F2",           global("menuBar"))                       -- Super+F2 menu bar from the keyboard
+hl.bind("SUPER + F3",           global("dockKeys"))                      -- Super+F3 Dock from the keyboard
 hl.bind("SUPER + E",            sh("xdg-open " .. HOME))                 -- Super+E Finder
 hl.bind("SUPER + period",       global("emoji"))                         -- Super+. emoji
 hl.bind("SUPER + V",            global("clipboard"))                     -- Super+V clipboard history (Spotlight)
@@ -710,14 +725,14 @@ hl.bind("CTRL + Print",             sh(orch .. "screenshot region --clipboard"))
 
 -- media keys with the Tahoe HUD (16 steps, like a Mac)
 local vol = "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ "
-hl.bind("XF86AudioRaiseVolume",  sh(vol .. "6.25%+ && " .. orch .. "osd volume"), { locked = true, repeating = true })
+hl.bind("XF86AudioRaiseVolume",  sh("wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; " .. vol .. "6.25%+ && " .. orch .. "osd volume"), { locked = true, repeating = true })
 hl.bind("XF86AudioLowerVolume",  sh(vol .. "6.25%- && " .. orch .. "osd volume"), { locked = true, repeating = true })
 hl.bind("XF86AudioMute",         sh("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle && " .. orch .. "osd volume"), { locked = true })
-hl.bind("XF86AudioMicMute",      sh("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), { locked = true })
+hl.bind("XF86AudioMicMute",      sh("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle && " .. orch .. "osd mic"), { locked = true })
 hl.bind("XF86MonBrightnessUp",   sh("brightnessctl -q -c backlight set 6.25%+ && " .. orch .. "osd brightness"), { locked = true, repeating = true })
 hl.bind("XF86MonBrightnessDown", sh("brightnessctl -q -c backlight set 6.25%- -n 1 && " .. orch .. "osd brightness"), { locked = true, repeating = true })
-hl.bind("XF86KbdBrightnessUp",   sh("brightnessctl -q -c leds -d '*kbd_backlight*' set 33%+"), { locked = true })
-hl.bind("XF86KbdBrightnessDown", sh("brightnessctl -q -c leds -d '*kbd_backlight*' set 33%-"), { locked = true })
+hl.bind("XF86KbdBrightnessUp",   sh("brightnessctl -q -c leds -d '*kbd_backlight*' set 33%+ && " .. orch .. "osd keyboard"), { locked = true })
+hl.bind("XF86KbdBrightnessDown", sh("brightnessctl -q -c leds -d '*kbd_backlight*' set 33%- && " .. orch .. "osd keyboard"), { locked = true })
 hl.bind("XF86AudioPlay",         sh("playerctl play-pause"), { locked = true })
 hl.bind("XF86AudioPause",        sh("playerctl play-pause"), { locked = true })
 hl.bind("XF86AudioNext",         sh("playerctl next"), { locked = true })

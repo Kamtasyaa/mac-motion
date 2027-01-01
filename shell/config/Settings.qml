@@ -22,6 +22,7 @@ Singleton {
     readonly property string desktopDir: userDir("DESKTOP", "Desktop")
     readonly property string downloadDir: userDir("DOWNLOAD", "Downloads")
     readonly property string picturesDir: userDir("PICTURES", "Pictures")
+    readonly property string documentsDir: userDir("DOCUMENTS", "Documents")
     FileView { id: dirs; path: (Quickshell.env("XDG_CONFIG_HOME") || root.home + "/.config") + "/user-dirs.dirs"; blockLoading: true; printErrors: false }
     function userDir(key, name) {
         const m = (dirs.text() || "").match(new RegExp("^XDG_" + key + "_DIR=\"(.*)\"", "m"))
@@ -47,12 +48,11 @@ Singleton {
             // Appearance
             property string appearance: "auto"      // light | dark | auto (light 07–19)
             property string accent: "blue"          // multicolor | blue | purple | pink | red | orange | yellow | green | graphite
-            property string highlight: "accent"
             property string wallpaper: ""           // empty = the Tahoe day/night pair
-            property bool wallpaperDynamic: true    // day/night pair follows appearance
             property bool reduceTransparency: false
             property bool increaseContrast: false
             property bool reduceMotion: false
+            property bool shakePointer: true        // shake the pointer and it grows, to find it
             // Menu bar
             property bool menuBarBackground: false  // Tahoe draws no menu bar background by default
             property bool batteryPercent: false
@@ -78,27 +78,25 @@ Singleton {
             property bool dockMagnify: true
             property int dockMagnifySize: 92
             property bool dockAutohide: false
-            property bool dockRecents: true
             property bool dockIndicators: true
-            property bool dockAnimateOpen: true
+            property bool dockAnimateOpen: true     // the icon jumps while its app starts
             property string dockMinimizeEffect: "genie"
             property list<string> dockPinned: []
             // Desktop
             property bool desktopIcons: true
-            property bool clickWallpaperToReveal: false
             // Windows
             property bool doubleClickZoom: true
-            property bool tileByDefault: false
             // Notifications
             property bool doNotDisturb: false
-            property bool hideChatWhenSharing: true   // no Discord banners while the screen is shared
+            property bool hideChatWhenSharing: true   // no banners while the screen is shared
+            property bool notificationSounds: true
             // Screenshots
             property string screenshotDir: ""       // empty = the desktop folder
             property bool screenshotThumbnail: true
             // Spotlight
             property list<string> recentApps: []
             // Lock screen
-            property int lockAfterMinutes: 5
+            property int lockAfterMinutes: 5        // 0 = never (bin/orchard, idle_conf)
             property int displayOffMinutes: 10
             // Sounds
             property bool uiSounds: true

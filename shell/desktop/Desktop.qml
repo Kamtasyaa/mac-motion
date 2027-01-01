@@ -22,8 +22,14 @@ PanelWindow {
     WlrLayershell.namespace: "orchard-desktop"
     // keyboard only while icons are selected, and only after a click on the desktop (on-demand):
     // Delete / Esc / Ctrl+A. Never takes focus from apps on its own.
-    WlrLayershell.keyboardFocus: Shell.quickLook && Shell.quickLook.screen === modelData || desk.renaming ? WlrKeyboardFocus.Exclusive : desk.selCount > 0 && Settings.s.desktopIcons ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: Shell.quickLook && Shell.quickLook.screen === modelData || desk.renaming ? WlrKeyboardFocus.Exclusive : desk.engaged && Settings.s.desktopIcons ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     color: "black"
+    // a moment longer than the selection: between a deletion and "it can be taken back" nothing is selected,
+    // and the keys would be gone for good
+    property bool engaged: false
+    readonly property bool engaging: selCount > 0 || undo !== null
+    onEngagingChanged: if (engaging) { disengage.stop(); engaged = true } else disengage.restart()
+    Timer { id: disengage; interval: 3000; onTriggered: desk.engaged = false }
 
     readonly property string wpDir: Settings.dataDir + "/wallpapers/"
     readonly property string wallpaper: Theme.wallpaperUrl
@@ -349,12 +355,35 @@ PanelWindow {
         id: trashTimer
         interval: Motion.ms("desktop.bin")
         onTriggered: {
-            Quickshell.execDetached(["gio", "trash"].concat(desk.pendingTrash))
-            Shell.sound("trash")
+            binner.paths = desk.pendingTrash
+            binner.command = ["gio", "trash", "--"].concat(desk.pendingTrash)
+            binner.running = true
             desk.pendingTrash = []
             unflyTimer.restart()
         }
     }
+    Process {
+        id: binner
+        property var paths: []
+        onExited: code => {
+            const went = paths.filter(f => files.indexOf("file://" + f) < 0 || code === 0)
+            if (code === 0) Shell.sound("trash")
+            else {
+                unflyTimer.stop(); unflyTimer.triggered()
+                Shell.ask({ title: paths.length === 1 ? "“" + paths[0].split("/").pop() + "” can’t be moved to the Bin." : "Some items can’t be moved to the Bin.",
+                            body: "You may not have permission to change " + (paths.length === 1 ? "it." : "them.") })
+            }
+            if (went.length) desk.undo = { what: "Move to Bin", act: () => { unbinner.command = [Quickshell.shellDir + "/../bin/orchard", "unbin"].concat(went); unbinner.running = true } }
+        }
+    }
+    Process {
+        id: unbinner
+        onExited: code => { if (code !== 0) Shell.ask({ title: "Some items can’t be put back.", body: "They may have been erased, or something with the same name is there now. Look in the Bin." }) }
+    }
+    // the last thing done to the files here, to take it back: Ctrl+Z or the desktop's menu
+    property var undo: null
+    function undoLast() { const u = undo; undo = null; if (u) u.act() }
+    Connections { target: Trash; function onCountChanged() { if (Trash.count === 0 && desk.undo && desk.undo.what === "Move to Bin") desk.undo = null } }
     // anything still here after trashing failed (permissions, gone already): bring it back
     Timer {
         id: unflyTimer
@@ -389,8 +418,11 @@ PanelWindow {
         renaming = ""
         const old = path.split("/").pop()
         name = name.trim()
-        if (!name || name === old || name === "." || name === ".." || name.includes("/")) return
-        if (files.indexOf("file://" + path.slice(0, -old.length) + name) >= 0) return       // never over another file
+        if (!name || name === old) return
+        const no = why => Shell.ask({ title: "The name “" + name + "” can’t be used.", body: why })
+        if (name === "." || name === ".." || name.includes("/")) return no("Try a name without “/” that isn’t only dots.")
+        if (encodeURIComponent(name).replace(/%../g, "x").length > 255) return no("It is too long. Try a shorter one.")
+        if (files.indexOf("file://" + path.slice(0, -old.length) + name) >= 0) return no("Another item here already has it. Choose a different name.")       // never over another file
         const p = {}, L = layout
         for (const n in L) p[n === old ? name : n] = L[n]     // it keeps its place
         renamed = { from: path, slots: p, to: path.slice(0, -old.length) + name }
@@ -400,7 +432,12 @@ PanelWindow {
     property var renamed: null
     Process {
         id: mover
-        onExited: code => { if (code === 0) { desk.positions = desk.renamed.slots; afterMove.restart() } }
+        onExited: code => {
+            const r = desk.renamed, was = r.from.split("/").pop()
+            if (code !== 0) { Shell.ask({ title: "“" + was + "” can’t be renamed.", body: "You may not have permission to change it." }); return }
+            desk.positions = r.slots; afterMove.restart()
+            desk.undo = r.undoing ? null : { what: "Rename", act: () => { desk.renameTo(r.to, was); if (desk.renamed) desk.renamed.undoing = true } }
+        }
     }
     Timer { id: afterMove; interval: 250; onTriggered: { desk.savePositions(desk.positions); if (desk.iconOf(desk.renamed.to)) desk.selectOnly(desk.renamed.to) } }
     // the nearest icon that way; the first one when nothing is selected
@@ -434,7 +471,7 @@ PanelWindow {
 
     // ---- right-click menus: only what can be done (context-menus.md: hide what can't, don't dim it) -------
     function deskMenu() {
-        return [
+        return (undo ? [{ text: "Undo " + undo.what, key: "Ctrl+Z", action: () => desk.undoLast() }, { sep: true }] : []).concat([
             { text: "New Folder", action: () => Quickshell.execDetached(["sh", "-c", "d=\"$1/untitled folder\"; n=\"$d\"; i=2; while [ -e \"$n\" ]; do n=\"$d $i\"; i=$((i+1)); done; mkdir -p \"$n\"", "sh", Settings.desktopDir]) },
             { sep: true },
             { text: "Change Wallpaper…", action: () => Shell.openSettings("wallpaper") },
@@ -444,7 +481,7 @@ PanelWindow {
                 { text: "Date Modified", action: () => desk.sortBy("date") }] },
             { sep: true },
             { text: "Open in Terminal", action: () => Apps.openTerminal() }
-        ]
+        ])
     }
     function iconMenu(ic) {
         const n = selCount
@@ -470,6 +507,7 @@ PanelWindow {
             const ctrl = (ev.modifiers & Qt.ControlModifier) !== 0
             if (ev.key === Qt.Key_Escape) { if (desk.dragging) desk.cancelDrag(); else if (Shell.quickLook) Shell.quickLook = null; else desk.clearSel(); ev.accepted = true }
             else if (ev.key === Qt.Key_Delete || (ctrl && ev.key === Qt.Key_Backspace)) { desk.binSelected(); ev.accepted = true }
+            else if (ctrl && ev.key === Qt.Key_Z) { desk.undoLast(); ev.accepted = true }
             else if (ctrl && ev.key === Qt.Key_A) { desk.selectAll(); ev.accepted = true }
             else if (ev.key === Qt.Key_Space) { desk.toggleLook(); ev.accepted = true }
             else if (ctrl && (ev.key === Qt.Key_O || ev.key === Qt.Key_Down)) { Shell.quickLook = null; desk.openSelected(); ev.accepted = true }
@@ -551,6 +589,10 @@ PanelWindow {
                 readonly property var app: desk.apps[filePath] ?? null
                 readonly property bool isApp: !!app
                 readonly property string title: app ? app.name : fileName
+                Accessible.role: Accessible.Button
+                Accessible.name: title + (fileIsDir ? ", folder" : isApp ? ", application" : "")
+                Accessible.selected: sel
+                Accessible.onPressAction: Apps.openFile(filePath, isApp)
                 readonly property url icon: app ? Apps.icon(app.icon) : desk.iconFor(fileName, fileIsDir)
                 onFilePathChanged: if (fileName.endsWith(".desktop")) appScan.restart()
                 Component.onCompleted: if (fileName.endsWith(".desktop")) appScan.restart()
@@ -629,7 +671,7 @@ PanelWindow {
                         y: 72
                         width: Math.min(parent.width, label.implicitWidth + 8); height: label.height + 2
                         radius: 4
-                        color: ic.sel ? Theme.accent : "transparent"
+                        color: ic.sel ? Theme.selection : "transparent"
                         // two lines like the Finder's: the first breaks between words, the second is shortened in the
                         // middle, so the end (a screenshot's time, the ending) can always be read
                         Column {
@@ -691,7 +733,7 @@ PanelWindow {
                             clip: true
                             text: ic.fileName
                             font.family: Theme.font; font.pixelSize: 12
-                            color: Theme.text; selectionColor: Theme.accent; selectedTextColor: "white"
+                            color: Theme.text; selectionColor: Theme.selection; selectedTextColor: Theme.accentText
                             Component.onCompleted: {
                                 forceActiveFocus()
                                 const dot = ic.fileName.lastIndexOf(".")

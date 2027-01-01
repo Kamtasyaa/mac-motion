@@ -141,6 +141,19 @@ Singleton {
             dispatch("hl.dsp.window.move({ workspace = " + q(focusedWorkspace) + ", window = " + sel(c.address) + " })")
         dispatch("hl.dsp.focus({ window = " + sel(c.address) + " })")
         dispatch("hl.dsp.window.bring_to_top()")   // 0.57: no arguments, acts on the focused window
+        refocus.address = c.address; refocus.restart()
+    }
+    // a menu, the Dock or Mission Control may still have the keyboard: letting go of it, Hyprland hands the focus
+    // back to the window that had it before. So it is asked for once more when that is over
+    Timer {
+        id: refocus
+        property string address: ""
+        interval: 60
+        onTriggered: {
+            if (!root.clients.some(c => c.address === address && !root.isMinimized(c))) return
+            root.dispatch("hl.dsp.focus({ window = " + root.sel(address) + " })")
+            root.dispatch("hl.dsp.window.bring_to_top()")
+        }
     }
     // A window in the Dock or of a hidden app is wanted: back with it, as if it had been clicked there.
     function summon(address) { withFresh({ address: address }, c => unpark(c)) }
@@ -175,7 +188,11 @@ Singleton {
     function closeWindow(c) { if (c) dispatch("hl.dsp.window.close({ window = " + sel(c.address) + " })") }
     function closeActive() { dispatch("hl.dsp.window.close()") }
     function quitApp(cls) { for (const w of windowsOf(cls)) closeWindow(w) }
-    function forceQuit(c) { if (c && c.pid > 0) Quickshell.execDetached(["kill", "-9", String(c.pid)]) }
+    // the shell's own windows (System Settings) are this process: killing it would take the desktop with it
+    function forceQuit(c) {
+        if (c && c.pid === Quickshell.processId) { closeWindow(c); return }
+        if (c && c.pid > 0) Quickshell.execDetached(["kill", "-9", String(c.pid)])
+    }
     // The client list is refreshed on events, and Hyprland sends none when a window is moved or
     // resized: ask for the current geometry before animating from it.
     property var freshWaiters: []

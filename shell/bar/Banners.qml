@@ -85,8 +85,10 @@ PanelWindow {
                 onHeightChanged: win.place()
                 Component.onCompleted: { if (live) kept = live; win.place(); ySpring.jump(restY); born = true }
                 Timer {
-                    running: !card.leaving && !!card.live && card.live.urgency !== NotificationUrgency.Critical
-                    interval: card.live && card.live.n && card.live.n.expireTimeout > 0 ? Math.max(3000, card.live.n.expireTimeout) : 5000
+                    // not while someone is reading it or reaching for a button; 0 = its app wants it to stay
+                    readonly property real asked: card.live && card.live.n ? card.live.n.expireTimeout : -1
+                    running: !card.leaving && !card.hovered && !!card.live && card.live.urgency !== NotificationUrgency.Critical && asked !== 0
+                    interval: asked > 0 ? Math.max(3000, asked) : card.choices.length ? 10000 : 5000
                     onTriggered: Notifs.hideBanner(card.nid)
                 }
                 x: xSpring.value

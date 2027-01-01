@@ -21,26 +21,41 @@ Singleton {
         if (!w) return "file://" + Settings.dataDir + "/wallpapers/" + (dark ? "MacTahoe-night.jpeg" : "MacTahoe-day.jpeg")
         return w.startsWith("/") ? "file://" + w : w
     }
-    readonly property var accents: ({
-        multicolor: dark ? "#0091ff" : "#0088ff",
-        blue:       dark ? "#0091ff" : "#0088ff",
-        purple:     dark ? "#a550a7" : "#953d96",
-        pink:       dark ? "#f74f9e" : "#e8467c",
-        red:        dark ? "#ff5257" : "#e0383e",
-        orange:     dark ? "#f7821b" : "#f7821b",
-        yellow:     dark ? "#ffc600" : "#fcb827",
-        green:      dark ? "#62ba46" : "#62ba46",
-        graphite:   dark ? "#8c8c8c" : "#8c8c8c"
+    // The system colours of Apple's guide (color.md). Each has a second set for Increase Contrast; its light
+    // half is also what carries white text at 4.5 to 1, so selections and buttons are filled with that one.
+    readonly property var palette: ({       // light, dark, more contrast light, more contrast dark
+        red:    ["#ff383c", "#ff4245", "#e9152d", "#ff6165"],
+        orange: ["#ff8d28", "#ff9230", "#c55300", "#ffa056"],
+        yellow: ["#ffcc00", "#ffd600", "#a16a00", "#fedf43"],
+        green:  ["#34c759", "#30d158", "#008932", "#4ad968"],
+        blue:   ["#0088ff", "#0091ff", "#1e6ef4", "#5cb8ff"],
+        indigo: ["#6155f5", "#6d7cff", "#564ade", "#a7aaff"],
+        purple: ["#cb30e0", "#db34f2", "#b02fc2", "#ea8dff"],
+        pink:   ["#ff2d55", "#ff375f", "#e7124d", "#ff8ac4"],
+        gray:   ["#8e8e93", "#8e8e93", "#6c6c70", "#aeaeb2"]
     })
-    readonly property color accent: accents[Settings.s.accent] || accents.blue
+    function system(name) { return palette[name][(strong ? 2 : 0) + (dark ? 1 : 0)] }
+    readonly property color blue: system("blue")
+    readonly property color indigo: system("indigo")
+    readonly property color purple: system("purple")
+    readonly property color pink: system("pink")
+    readonly property color gray: system("gray")
+    readonly property string accentName: ({ multicolor: "blue", graphite: "gray" })[Settings.s.accent] || (palette[Settings.s.accent] ? Settings.s.accent : "blue")
+    readonly property var accents: ({
+        multicolor: system("blue"), blue: blue, purple: purple, pink: pink, red: red,
+        orange: orange, yellow: yellow, green: green, graphite: gray
+    })
+    readonly property color accent: system(accentName)
+    readonly property color selection: palette[accentName][2]     // the fill under accentText
     readonly property color accentText: "#ffffff"
 
     // ---- text ---------------------------------------------------------------------------
     readonly property color text:       dark ? Qt.rgba(1, 1, 1, 0.88) : Qt.rgba(0, 0, 0, 0.85)
-    // measured by tests/contrast.py: 4.5 to 1 for anything to be read, 3 to 1 for hints
+    // measured by tests/contrast.py: 4.5 to 1 for anything to be read, hints included; on glass too, with a window
+    // of the opposite colour behind it (tests/glass_text.py)
     readonly property bool strong: Settings.s.increaseContrast
-    readonly property color textSecondary: dark ? Qt.rgba(1, 1, 1, strong ? 0.80 : 0.58) : Qt.rgba(0, 0, 0, strong ? 0.74 : 0.57)
-    readonly property color textTertiary:  dark ? Qt.rgba(1, 1, 1, strong ? 0.66 : 0.42) : Qt.rgba(0, 0, 0, strong ? 0.62 : 0.45)
+    readonly property color textSecondary: dark ? Qt.rgba(1, 1, 1, strong ? 0.92 : 0.81) : Qt.rgba(0, 0, 0, strong ? 0.84 : 0.72)
+    readonly property color textTertiary:  dark ? Qt.rgba(1, 1, 1, strong ? 0.80 : 0.68) : Qt.rgba(0, 0, 0, strong ? 0.76 : 0.65)
     readonly property color textDisabled:  dark ? Qt.rgba(1, 1, 1, strong ? 0.48 : 0.34) : Qt.rgba(0, 0, 0, strong ? 0.45 : 0.28)
 
     // ---- materials ----------------------------------------------------------------------
@@ -59,14 +74,14 @@ Singleton {
         onLoadFailed: root.glassPlugin = false
     }
     readonly property color menu:        solid ? (dark ? "#2a2a2c" : "#ececec")
-                                               : (dark ? Qt.rgba(0.12, 0.12, 0.13, glassPlugin ? 0.26 : 0.56) : Qt.rgba(0.97, 0.97, 0.98, glassPlugin ? 0.45 : 0.60))
+                                               : (dark ? Qt.rgba(0.12, 0.12, 0.13, glassPlugin ? 0.36 : 0.56) : Qt.rgba(0.97, 0.97, 0.98, glassPlugin ? 0.54 : 0.60))
     readonly property color popover:     solid ? (dark ? "#2a2a2c" : "#f0f0f0")
-                                               : (dark ? Qt.rgba(0.11, 0.11, 0.12, glassPlugin ? 0.25 : 0.50) : Qt.rgba(0.96, 0.96, 0.97, glassPlugin ? 0.40 : 0.52))
+                                               : (dark ? Qt.rgba(0.11, 0.11, 0.12, glassPlugin ? 0.36 : 0.52) : Qt.rgba(0.96, 0.96, 0.97, glassPlugin ? 0.52 : 0.58))
     readonly property color hud:         dark ? Qt.rgba(0.10, 0.10, 0.11, 0.62) : Qt.rgba(0.97, 0.97, 0.98, 0.66)
     readonly property color dock:        solid ? (dark ? "#323234" : "#e6e6e6")
                                                : (dark ? Qt.rgba(0.17, 0.17, 0.18, glassPlugin ? 0.13 : 0.28) : Qt.rgba(1, 1, 1, glassPlugin ? 0.13 : 0.20))
-    readonly property color module:      dark ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.55)
-    readonly property color moduleHover: dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.75)
+    readonly property color module:      dark ? Qt.rgba(1, 1, 1, glassPlugin ? 0.05 : 0.10) : Qt.rgba(1, 1, 1, 0.55)
+    readonly property color moduleHover: dark ? Qt.rgba(1, 1, 1, glassPlugin ? 0.11 : 0.16) : Qt.rgba(1, 1, 1, 0.75)
     readonly property color fill:        dark ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.05)
     readonly property color fillStrong:  dark ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(0, 0, 0, 0.10)
     readonly property color separator:   dark ? Qt.rgba(1, 1, 1, strong ? 0.35 : 0.12) : Qt.rgba(0, 0, 0, strong ? 0.35 : 0.10)
@@ -96,10 +111,13 @@ Singleton {
     readonly property color zoom:     "#28c840"
     readonly property color lightsIdle: dark ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(0, 0, 0, 0.14)
 
-    readonly property color red:    dark ? "#ff453a" : "#ff3b30"
-    readonly property color green:  dark ? "#30d158" : "#34c759"
-    readonly property color orange: dark ? "#ff9f0a" : "#ff9500"
-    readonly property color yellow: dark ? "#ffd60a" : "#ffcc00"
+    readonly property color red: system("red")
+    readonly property color green: system("green")
+    readonly property color orange: system("orange")
+    readonly property color yellow: system("yellow")
+
+    // red words on a surface: the plain red is a fill, as text it is too light on white
+    readonly property color redText: dark ? palette.red[3] : "#d0122a"
 
     // ---- menu bar -----------------------------------------------------------------------
     // Tahoe has no menu bar background: the text colour follows the wallpaper behind it.

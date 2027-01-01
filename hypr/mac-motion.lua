@@ -105,7 +105,11 @@ if hl.plugin.mac_motion then
     -- shake the pointer and it grows (size 1 = off). An older plugin still loaded doesn't know it yet
     local k, g, b = spec["cursor.shake"], spec["cursor.grow"], spec["cursor.shrink"]
     if hl.plugin.mac_motion.shake and k and g and b then
-        hl.plugin.mac_motion.shake(k.size or 1, g.response, g.damping, g.ramp or 0, b.response, b.damping, b.ramp or 0)
+        local function shake()       -- its switch: System Settings ▸ Accessibility
+            local on = not orchard_look or orchard_look("shakePointer")
+            hl.plugin.mac_motion.shake(on and k.size or 1, g.response, g.damping, g.ramp or 0, b.response, b.damping, b.ramp or 0)
+        end
+        if orchard_follow then orchard_follow(shake) else shake() end
     end
 end
 

@@ -27,6 +27,7 @@ Singleton {
     property real popupRight: 0          // right edge (status menus hang off it)
     property var popupData: null
     property bool menuMode: false
+    property bool dockKeys: false        // the keyboard is in the Dock (Super+F3)
     property int walkRequest: -99        // keyboard ←/→ in a menu: index of the next title (-1 = Apple)        // a menu-bar menu is open: hovering other titles switches
     function openPopup(id, screen, x, right, data) {
         popupScreen = screen; popupX = x; popupRight = right ?? x; popupData = data ?? null
@@ -36,6 +37,13 @@ Singleton {
     function togglePopup(id, screen, x, right, data) {
         if (popup === id && popupScreen === screen) closePopup()
         else openPopup(id, screen, x, right, data)
+    }
+    // the menus from the keyboard: the Apple menu opens and the arrows do the rest (a second press closes)
+    function focusMenuBar() {
+        if (popup !== "") { closePopup(); return }
+        closeAll()
+        popupScreen = mainScreen
+        walkRequest = -1
     }
     function closePopup() { popup = ""; menuMode = false; popupData = null }
     // right-click menus (Desktop, Dock): items at a point
@@ -104,14 +112,30 @@ Singleton {
 
     function closeAll() {
         closePopup(); spotlightOpen = false; launchpadOpen = false; missionOpen = false
+        dockKeys = false
         switcherOpen = false; forceQuitOpen = false; screenshotBarOpen = false; dialog = ""; quickLook = null
     }
     function openSpotlight(q) { closeAll(); spotlightQuery = q || ""; spotlightOpen = true }
     function toggleSpotlight() { if (spotlightOpen) spotlightOpen = false; else openSpotlight("") }
     function toggleLaunchpad() { const o = launchpadOpen; closeAll(); launchpadOpen = !o }
     function toggleMission() { const o = missionOpen; closeAll(); missionOpen = !o; if (o) exposeApp = "" }
-    function openAbout(app) { closePopup(); aboutApp = app || ""; aboutOpen = true }
-    function openSettings(pane) { closePopup(); if (pane) settingsPane = pane; settingsOpen = true }
+    function openAbout(app) { closeAll(); aboutApp = app || ""; aboutOpen = true; forward.show("About") }
+    function openSettings(pane) { closeAll(); if (pane) settingsPane = pane; settingsOpen = true; forward.show("System Settings") }
+    // our own windows come to the front like any app's: out of the Dock, from behind the others, and over the
+    // panel they were asked from, which hands the focus back to the window before it when it closes
+    property Timer forward: Timer {
+        property string title: ""
+        property int tries: 0
+        function show(t) { title = t; tries = 0; restart() }
+        interval: 90
+        onTriggered: {
+            const c = Wm.clients.find(w => /quickshell$/.test(w["class"]) && w.title.startsWith(title))
+            if (c) Wm.focusWindow(c)
+            else if (++tries < 8) restart()
+        }
+    }
+    property var question: null          // { title, body, verb, act }: an alert of its own (Dialogs.qml); without act it only tells
+    function ask(q) { closePopup(); question = q; dialog = "ask" }
     function confirm(kind) { closeAll(); dialog = kind }
 
     // ---- Alt+Tab app switcher------------------------------------------------------------------

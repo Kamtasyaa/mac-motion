@@ -4,6 +4,27 @@ All notable changes to this project are listed here ([Keep a Changelog](https://
 
 ## [Unreleased]
 
+- Everything works from the keyboard: Super+F2 menu bar, Super+F3 Dock, Super+, System Settings; arrows, Tab, Space,
+  Return and Esc in menus (typing finds an item), panels, alerts, the Dock, the app grid and Mission Control (the
+  arrows go from window to window and up into the Spaces). A ring shows where you are; controls have names for a
+  screen reader.
+- System Settings: new Accessibility, Lock Screen and Software Update panes; the sidebar search finds single
+  settings. Asked for again, the window comes to the front, out of the Dock too; it used to do nothing visible.
+- Restart, Shut Down and Log Out close the apps first and stop, by name, if one stays open.
+- Desktop: Ctrl+Z (or the right-click menu) takes back Move to Bin and Rename; a name that can't be used and a file
+  that can't be moved say why instead of doing nothing.
+- Text on glass reads at 4.5 to 1 with a window of the opposite colour behind it; selections and buttons use the
+  shade of the accent that carries white text. Increase contrast makes panels solid, lines and borders strong.
+- Notifications: their buttons, the time the app asked for, stacks that open, nothing shown while the screen is shared.
+- Wi-Fi: a wrong password says so, the password can be shown, open networks join without one.
+- Fixed: Fill, Left, Right … (Super+arrows, Window ▸ Move & Resize) put the title bar under the menu bar.
+- Fixed: a window chosen from a menu with the keyboard, or in Mission Control, lost the focus again at once.
+- Fixed: Force Quit on System Settings took the whole shell down.
+- Fixed: `orchard lock --immediate` (`lock_on_start`) did not lock with hyprlock 0.9.8; a lock screen that can't read
+  its look falls back to hyprlock's own.
+- Fixed: a restart of the shell pulled every window onto one Space; names in the Dock could stay file names after login.
+- Security: window titles, file, network and device names are shown as plain text. A web page's title could load a
+  remote picture into Mission Control. Notifications load no remote pictures.
 - Fixed: Mission Control flashed the app's icon over the windows as it opened, and as it closed after a
   quick swipe down; a hard flick no longer shrinks the windows a fifth too much and back.
 - Mission Control: title bars fly along with their windows, the Spaces bar shows real pictures of the
@@ -12,7 +33,7 @@ All notable changes to this project are listed here ([Keep a Changelog](https://
   on to the next file, Return opens it. Return on an icon renames it. Sort By Kind and Date Modified work.
 - App shortcuts on the desktop show the app's name and icon (only files that may be run).
 - After Apple's Human Interface Guidelines: new Increase contrast and Reduce motion (System Settings →
-  Appearance), text that reads at 4.5 to 1 in light mode too, nothing smaller than 10 pt, right-click
+  Accessibility), text that reads at 4.5 to 1 in light mode too, nothing smaller than 10 pt, right-click
   menus without dimmed items, no "Reopen windows" box that did nothing, denser glass behind Settings.
 - The volume and brightness panel slides in and out; buttons and switches answer to the pointer.
 - Fixed: "Switch to …" in the Apple menu stopped half-way (your own desktop came up without its

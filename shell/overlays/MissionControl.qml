@@ -99,7 +99,7 @@ PanelWindow {
         onRunningChanged: n = 0
         onTriggered: if (++n > 6 || n > 1 && Wm.listed !== win.listedBefore && Array.from(stage.children).every(c => c.captured !== false)) win.primed = true
     }
-    onWantChanged: if (want) { if (t === 0) { primed = false; listedBefore = Wm.listed; Wm.refreshNow() } then = null; app = Shell.exposeApp; keys.forceActiveFocus() }
+    onWantChanged: if (want) { if (t === 0) { primed = false; listedBefore = Wm.listed; Wm.refreshNow() } then = null; pick = ""; app = Shell.exposeApp; keys.forceActiveFocus() }
     function close(fn) { then = fn || null; Shell.missionOpen = false }
     function finish() { const f = then; then = null; app = ""; Shell.exposeApp = ""; if (f) f() }
 
@@ -122,7 +122,55 @@ PanelWindow {
     Item {
         id: keys
         focus: true
-        Keys.onPressed: ev => { if (ev.key === Qt.Key_Escape || ev.key === Qt.Key_Up && (ev.modifiers & Qt.ControlModifier)) win.close(null) }
+        Keys.onPressed: ev => {
+            const d = { [Qt.Key_Left]: [-1, 0], [Qt.Key_Right]: [1, 0], [Qt.Key_Up]: [0, -1], [Qt.Key_Down]: [0, 1] }[ev.key]
+            ev.accepted = true
+            if (ev.key === Qt.Key_Escape || ev.key === Qt.Key_Up && (ev.modifiers & Qt.ControlModifier)) win.close(null)
+            else if (d) win.step(d[0], d[1])
+            else if (ev.key === Qt.Key_Tab) win.walk(1)
+            else if (ev.key === Qt.Key_Backtab) win.walk(-1)
+            else if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter || ev.key === Qt.Key_Space) win.go()
+            else ev.accepted = false
+        }
+    }
+    // what the arrows are on: a window's address, "space:ID" in the bar on top, or "+"
+    property string pick: ""
+    function tiles() { return Array.from(stage.children).filter(c => c.homeX !== undefined).sort((a, b) => a.index - b.index) }
+    function walk(d) {
+        const all = tiles().map(c => c.modelData.address).concat(app ? [] : spaces.map(s => "space:" + s), app ? [] : ["+"])
+        if (all.length) pick = all[(all.indexOf(pick) + d + all.length + (pick === "" && d < 0 ? 1 : 0)) % all.length]
+    }
+    function step(dx, dy) {
+        const l = tiles(), bar = app ? [] : spaces.map(s => "space:" + s).concat("+"), at = bar.indexOf(pick)
+        if (at >= 0) {
+            if (dx) pick = bar[Math.max(0, Math.min(bar.length - 1, at + dx))]
+            else if (dy > 0 && l.length) pick = l[0].modelData.address
+            return
+        }
+        const from = l.find(c => c.modelData.address === pick)
+        if (!from) { pick = l.length ? l[0].modelData.address : bar[spaces.indexOf(wsId)] ?? ""; return }
+        let best = null, bestD = Infinity
+        for (const c of l) {
+            const x = c.gx + c.sw / 2 - from.gx - from.sw / 2, y = c.gy + c.sh / 2 - from.gy - from.sh / 2
+            const along = dx ? x * dx : y * dy, off = Math.abs(dx ? y : x)
+            if (c === from || along < 2 || dx && c.row !== from.row || dy && c.row === from.row) continue
+            if (along + 2 * off < bestD) { bestD = along + 2 * off; best = c }
+        }
+        if (best) pick = best.modelData.address
+        else if (dy < 0 && bar.length) pick = bar[Math.max(0, spaces.indexOf(wsId))]
+    }
+    function go() {
+        if (pick === "+") { addSpace(); return }
+        if (pick.startsWith("space:")) { const id = Number(pick.slice(6)); close(() => Wm.workspace(id)); return }
+        const c = tiles().find(c => c.modelData.address === pick)
+        close(null)
+        if (c) Wm.focusWindow(c.client)
+    }
+    function addSpace() {
+        const next = Math.max(...spaces) + 1
+        Hyprland.dispatch("hl.dsp.focus({ workspace = " + JSON.stringify(String(next)) + " })")
+        Hyprland.dispatch("hl.dsp.focus({ workspace = " + JSON.stringify(String(wsId)) + " })")
+        Wm.refresh()
     }
 
     // ---- Spaces bar ---------------------------------------------------------------------
@@ -140,10 +188,14 @@ PanelWindow {
                 required property int modelData
                 spacing: 6
                 readonly property bool current: modelData === win.wsId
+                readonly property bool picked: win.pick === "space:" + modelData
+                Accessible.role: Accessible.Button
+                Accessible.name: "Desktop " + (win.spaces.indexOf(modelData) + 1) + (current ? ", current" : "")
+                Accessible.onPressAction: { const id = modelData; win.close(() => Wm.workspace(id)) }
                 Item {
                     id: thumb
                     width: 168; height: Math.round(168 * win.height / win.width)
-                    scale: thumbM.containsMouse || dropArea.containsDrag ? 1.05 : 1
+                    scale: thumbM.containsMouse || sp.picked || dropArea.containsDrag ? 1.05 : 1
                     Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
                     RectangularShadow {
                         anchors.fill: parent
@@ -207,8 +259,8 @@ PanelWindow {
                         radius: 11
                         color: "transparent"
                         border.width: 3
-                        border.color: dropArea.containsDrag ? "white" : Theme.accent
-                        opacity: sp.current || dropArea.containsDrag ? 1 : 0
+                        border.color: dropArea.containsDrag || sp.picked ? "white" : Theme.accent
+                        opacity: sp.current || sp.picked || dropArea.containsDrag ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: Theme.fast } }
                     }
                     DropArea {
@@ -232,6 +284,7 @@ PanelWindow {
                     }
                 }
                 Text {
+                    textFormat: Text.PlainText
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: "Desktop " + (win.spaces.indexOf(sp.modelData) + 1)
                     font.family: Theme.font; font.pixelSize: 12; font.weight: sp.current ? Font.DemiBold : Font.Normal
@@ -248,15 +301,15 @@ PanelWindow {
             scale: addM.pressed ? 0.94 : addM.containsMouse ? 1.05 : 1
             Behavior on color { ColorAnimation { duration: Theme.fast } }
             Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
+            Accessible.role: Accessible.Button
+            Accessible.name: "Add Desktop"
+            Accessible.onPressAction: win.addSpace()
+            Tip { text: "Add Desktop" }
             Glyph { anchors.centerIn: parent; name: "plus"; size: 22; color: "white" }
+            Rectangle { anchors.fill: parent; anchors.margins: -3; radius: 11; color: "transparent"; visible: win.pick === "+"; border.width: 3; border.color: "white" }
             MouseArea {
                 id: addM; anchors.fill: parent; hoverEnabled: true
-                onClicked: {
-                    const next = Math.max(...win.spaces) + 1
-                    Hyprland.dispatch("hl.dsp.focus({ workspace = " + JSON.stringify(String(next)) + " })")
-                    Hyprland.dispatch("hl.dsp.focus({ workspace = " + JSON.stringify(String(win.wsId)) + " })")
-                    Wm.refresh()
-                }
+                onClicked: win.addSpace()
             }
         }
     }
@@ -301,6 +354,10 @@ PanelWindow {
                 id: tile
                 required property var modelData
                 required property int index
+                readonly property bool picked: win.pick === modelData.address
+                Accessible.role: Accessible.Button
+                Accessible.name: (client.title || "Window") + ", " + Apps.nameFor(client["class"])
+                Accessible.onPressAction: { const c = client; win.close(null); Wm.focusWindow(c) }
                 readonly property var client: Wm.clients.find(c => c.address === modelData.address) ?? modelData
                 readonly property var toplevel: Hyprland.toplevels.values.find(t => ("0x" + t.address) === modelData.address || t.address === modelData.address) ?? null
                 readonly property int col: index % area.layout.cols
@@ -349,7 +406,7 @@ PanelWindow {
                     color: "transparent"
                     border.width: 4
                     border.color: Theme.accent
-                    opacity: mouse.containsMouse && !tile.dragging && !Hand.held && win.t > 0.95 ? 1 : 0
+                    opacity: (mouse.containsMouse || tile.picked) && !tile.dragging && !Hand.held && win.t > 0.95 ? 1 : 0
                     Behavior on opacity { NumberAnimation { duration: Theme.fast } }
                 }
                 // drawn once at the window's own size and scaled as a picture, so the rounded corners and
@@ -381,6 +438,7 @@ PanelWindow {
                             }
                         }
                         Text {
+                            textFormat: Text.PlainText
                             anchors.centerIn: parent
                             width: Math.min(implicitWidth, parent.width - 160)
                             elide: Text.ElideRight
@@ -418,7 +476,7 @@ PanelWindow {
                 }
                 // label under the window on hover (Tahoe shows app icon + title)
                 Row {
-                    opacity: win.t > 0.95 && (mouse.containsMouse || win.app !== "") && !tile.dragging ? 1 : 0
+                    opacity: win.t > 0.95 && (mouse.containsMouse || tile.picked || win.app !== "") && !tile.dragging ? 1 : 0
                     visible: opacity > 0
                     Behavior on opacity { NumberAnimation { duration: Theme.fast } }
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -429,6 +487,7 @@ PanelWindow {
                         width: Math.min(260, tl.implicitWidth + 14); height: 22; radius: 11
                         color: Qt.rgba(0, 0, 0, 0.45)
                         Text {
+                            textFormat: Text.PlainText
                             id: tl
                             anchors.centerIn: parent
                             width: Math.min(246, implicitWidth)
@@ -444,6 +503,7 @@ PanelWindow {
                     anchors.topMargin: -tile.bar * tile.s
                     hoverEnabled: true
                     drag.target: tile
+                    onPositionChanged: if (!tile.picked) win.pick = ""      // the pointer moved: it points now
                     onReleased: {
                         if (tile.Drag.active) { tile.Drag.drop(); Wm.refresh() }
                     }
@@ -455,6 +515,7 @@ PanelWindow {
 
           }
         Text {
+            textFormat: Text.PlainText
             visible: win.wins.length === 0
             anchors.centerIn: parent
             text: win.app ? "No Windows" : ""

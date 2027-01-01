@@ -67,6 +67,7 @@ PanelWindow {
                 screen: bar.modelData
                 hpad: 11
                 Text {
+                    textFormat: Text.PlainText
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.verticalCenterOffset: -1
                     text: Theme.appleLogo
@@ -88,6 +89,7 @@ PanelWindow {
                     data: modelData
                     hpad: 9
                     Text {
+                        textFormat: Text.PlainText
                         anchors.verticalCenter: parent.verticalCenter
                         text: title.modelData.title
                         font.family: Theme.font
@@ -192,6 +194,7 @@ PanelWindow {
                     border.width: 1.2
                     border.color: bar.fg
                     Text {
+                        textFormat: Text.PlainText
                         id: inputText
                         anchors.centerIn: parent
                         text: Sys.layoutShort
@@ -262,6 +265,7 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 5
                     Text {
+                        textFormat: Text.PlainText
                         visible: Settings.s.batteryPercent
                         anchors.verticalCenter: parent.verticalCenter
                         text: Math.round(Sys.batteryLevel * 100) + "%"
@@ -313,6 +317,7 @@ PanelWindow {
                 menuLike: false
                 hpad: 9
                 Text {
+                    textFormat: Text.PlainText
                     anchors.verticalCenter: parent.verticalCenter
                     font.family: Theme.font
                     font.pixelSize: 13

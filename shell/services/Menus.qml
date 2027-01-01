@@ -16,6 +16,7 @@ Singleton {
         const c = app.toLowerCase()
         if (!app || Apps.isFinder(app)) return "finder"
         if (Apps.isTerminal(app)) return "terminal"
+        if (/quickshell/.test(c)) return "own"          // System Settings, About
         if (/vivaldi|firefox|chrom|brave|zen|librewolf|edge|floorp|epiphany|qutebrowser/.test(c)) return "browser"
         if (/^(code|code-oss|vscodium|codium|cursor|dev\.zed\.zed)$/.test(c)) return "code"
         return "generic"
@@ -52,12 +53,12 @@ Singleton {
     readonly property var appleMenu: [
         { text: "About This Mac", action: () => Shell.openAbout() },
         sep(),
-        { text: "System Settings…", action: () => Shell.openSettings("") },
-        { text: "App Store…", action: () => Shell.openSettings("update") },
+        { text: "System Settings…", key: "⊞,", action: () => Shell.openSettings("") },
+        { text: "Software Update…", action: () => Shell.openSettings("update") },
         sep(),
         { text: "Recent Items", submenu: recentItems() },
         sep(),
-        { text: "Force Quit…", key: "⌃⇧⎋", action: () => Shell.forceQuitOpen = true },
+        { text: "Force Quit…", key: "⌃⇧⎋", action: () => { Shell.closeAll(); Shell.forceQuitOpen = true } },
         sep(),
         { text: "Sleep", action: () => Shell.power("sleep") },
         { text: "Restart…", action: () => Shell.confirm("restart") },
@@ -85,19 +86,19 @@ Singleton {
 
     function appMenu() {
         const n = appName
+        // the keys that open an app's settings on Linux; some browsers have none
+        const settings = kind === "own" ? null : kind === "terminal" ? (/kitty/i.test(app) ? sc("CTRL SHIFT", "F2") : null)
+            : kind !== "browser" ? sc("CTRL", "comma") : /vivaldi/i.test(app) ? sc("CTRL", "F12") : null
         return [
             { text: "About " + n, action: () => Shell.openAbout(app) },
             sep(),
-            { text: "Settings…", key: "⌘,", enabled: kind !== "finder" || !!app, action: sc("CTRL", "comma") },
-            sep(),
-            { text: "Services", submenu: [{ text: "No Services Apply", enabled: false }, sep(), { text: "Services Settings…", action: () => Shell.openSettings("keyboard") }] },
-            sep(),
+        ].concat(settings ? [{ text: "Settings…", key: "⌘,", enabled: !!app, action: settings }, sep()] : [], [
             { text: "Hide " + n, enabled: !!app, action: () => Wm.hideApp(app) },
             { text: "Hide Others", action: () => Wm.hideOthers(app) },
             { text: "Show All", action: () => Wm.showAll() },
             sep(),
             { text: "Quit " + n, enabled: !!app, action: () => Wm.quitApp(app) }
-        ]
+        ])
     }
 
     function editMenu(term) {
@@ -116,22 +117,15 @@ Singleton {
             { text: "Find", submenu: [
                 { text: "Find…", key: "⌘F", action: term ? sc("CTRL SHIFT", "F") : sc("CTRL", "F") },
                 { text: "Find Next", key: "⌘G", action: term ? sc("CTRL SHIFT", "G") : sc("CTRL", "G") },
-                { text: "Find Previous", key: "⇧⌘G", action: sc("CTRL SHIFT", "G") },
-                { text: "Use Selection for Find", enabled: false }
+                { text: "Find Previous", key: "⇧⌘G", action: sc("CTRL SHIFT", "G") }
             ] },
-            { text: "Spelling and Grammar", submenu: [{ text: "Show Spelling and Grammar", enabled: false }, { text: "Check Document Now", enabled: false }] },
-            { text: "Substitutions", submenu: [{ text: "Show Substitutions", enabled: false }] },
-            { text: "Transformations", submenu: [{ text: "Make Upper Case", enabled: false }, { text: "Make Lower Case", enabled: false }, { text: "Capitalise", enabled: false }] },
-            { text: "Speech", submenu: [{ text: "Start Speaking", enabled: false }, { text: "Stop Speaking", enabled: false }] },
             sep(),
-            { text: "AutoFill", submenu: [{ text: "Passwords…", enabled: false }, { text: "Contact…", enabled: false }] },
-            { text: "Start Dictation…", enabled: false },
             { text: "Emoji & Symbols", key: "⊞.", action: () => Shell.openSpotlight("emoji") }
         ]
     }
 
     function windowMenu() {
-        const wins = app ? Wm.windowsOf(app) : []
+        const wins = app ? Wm.windowsOf(app).slice().sort((a, b) => a.title.localeCompare(b.title)) : []
         const m = [
             { text: "Minimise", key: "⊞↓", enabled: !!app, action: () => Wm.minimize() },
             { text: "Zoom", enabled: !!app, action: () => Wm.toggleZoom() },
@@ -153,12 +147,8 @@ Singleton {
                 sep(),
                 { text: "Return to Previous Size", action: () => Wm.place(-1, -1, -1, -1) }
             ] },
-            { text: "Full Screen Tile", enabled: !!app, submenu: [
-                { text: "Left of Screen", action: () => Wm.place(0, 0, 0.5, 1) },
-                { text: "Right of Screen", action: () => Wm.place(0.5, 0, 0.5, 1) }
-            ] },
             sep(),
-            { text: "Bring All to Front", enabled: !!app, action: () => { for (const w of Wm.windowsOf(app)) Wm.focusWindow(w); if (Wm.activeClient) Wm.focusWindow(Wm.activeClient) } }
+            { text: "Bring All to Front", enabled: wins.length > 1, action: () => { for (const w of Wm.windowsOf(app)) Wm.focusWindow(w); if (Wm.activeClient) Wm.focusWindow(Wm.activeClient) } }
         ]
         if (wins.length) {
             m.push(sep())
@@ -177,7 +167,7 @@ Singleton {
         ]
     }
 
-    function fullscreenItem() { return { text: "Enter Full Screen", enabled: !!app, action: () => Wm.toggleFullscreen() } }
+    function fullscreenItem() { return { text: Wm.activeClient && Wm.activeClient.fullscreen > 1 ? "Exit Full Screen" : "Enter Full Screen", key: "⌃⊞F", enabled: !!app, action: () => Wm.toggleFullscreen() } }
 
     function buildApp() {
         const k = kind
@@ -213,17 +203,15 @@ Singleton {
                 { text: "Enclosing Folder", key: "⌘↑", enabled: !!app, action: sc("ALT", "up") },
                 sep(),
                 { text: "Recents", action: open("recent:///") },
-                { text: "Documents", action: open(home("Documents")) },
-                { text: "Desktop", action: open(home("Desktop")) },
-                { text: "Downloads", action: open(home("Downloads")) },
+                { text: "Documents", action: open(Settings.documentsDir) },
+                { text: "Desktop", action: open(Settings.desktopDir) },
+                { text: "Downloads", action: open(Settings.downloadDir) },
                 { text: "Home", action: open(home("")) },
                 { text: "Computer", action: open("/") },
                 { text: "Network", action: open("network:///") },
                 { text: "Applications", key: "F4", action: () => Shell.toggleLaunchpad() },
-                { text: "Utilities", action: () => Shell.openSpotlight("Utilities") },
                 sep(),
-                { text: "Go to Folder…", action: () => Shell.openSpotlight("~/") },
-                { text: "Connect to Server…", enabled: false }
+                { text: "Go to Folder…", key: "⌃L", enabled: !!app, action: sc("CTRL", "L") }
             ] })
         } else if (k === "terminal") {
             menus.push({ title: "Shell", items: [
@@ -231,10 +219,7 @@ Singleton {
                 { text: "New Tab", key: "⌘T", action: sc("CTRL SHIFT", "T") },
                 sep(),
                 { text: "Close Tab", key: "⌘W", action: sc("CTRL SHIFT", "Q") },
-                { text: "Close Window", key: "⌥F4", action: () => Wm.closeActive() },
-                sep(),
-                { text: "Export Text As…", enabled: false },
-                { text: "Print…", enabled: false }
+                { text: "Close Window", key: "⌥F4", action: () => Wm.closeActive() }
             ] })
             menus.push({ title: "Edit", items: editMenu(true) })
             menus.push({ title: "View", items: [
@@ -337,6 +322,9 @@ Singleton {
                 { text: "New Terminal", key: "⌃⇧`", action: sc("CTRL SHIFT", "grave") },
                 { text: "Run Task…", action: sc("CTRL SHIFT", "P") }
             ] })
+        } else if (k === "own") {
+            menus.push({ title: "File", items: [{ text: "Close Window", key: "⌥F4", action: () => Wm.closeActive() }] })
+            menus.push({ title: "Edit", items: editMenu(false) })
         } else {
             menus.push({ title: "File", items: [
                 { text: "New", key: "⌘N", action: sc("CTRL", "N") },

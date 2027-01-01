@@ -8,7 +8,35 @@ Item {
     property string glyph: ""
     property string glyphEnd: ""
     property real trackHeight: 24
+    property string label               // for a screen reader
+    property real step: 0.0625          // one key press: the 16 steps of the volume keys
     signal moved(real v)
+    // what is drawn: the finger's place while it holds the knob, else the value
+    property real shown: value
+    onValueChanged: if (!area.pressed && !settle.running) shown = value
+    Timer { id: settle; interval: 600; onTriggered: root.shown = root.value }
+    function set(v) {
+        shown = Math.max(0, Math.min(1, v))
+        if (!area.pressed) settle.restart()
+        moved(shown)
+    }
+    opacity: enabled ? 1 : 0.4
+
+    activeFocusOnTab: true
+    Keys.onPressed: ev => {
+        const k = ev.key
+        if (k === Qt.Key_Right) set(shown + step)
+        else if (k === Qt.Key_Left) set(shown - step)
+        else if (k === Qt.Key_Home) set(0)
+        else if (k === Qt.Key_End) set(1)
+        else return
+        ev.accepted = true
+    }
+    Accessible.role: Accessible.Slider
+    Accessible.name: label
+    Accessible.description: Math.round(shown * 100) + "%"
+    Accessible.onIncreaseAction: set(shown + step)
+    Accessible.onDecreaseAction: set(shown - step)
     implicitHeight: trackHeight
     implicitWidth: 200
 
@@ -17,11 +45,12 @@ Item {
         anchors.fill: parent
         radius: height / 2
         color: Theme.dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.08)
-        clip: true
+        border.width: Theme.strong ? 1 : 0
+        border.color: Theme.controlBorder
         Rectangle {
             id: fillBar
             height: parent.height
-            width: Math.max(parent.height, parent.width * root.value)
+            width: Math.max(parent.height, parent.width * root.shown)
             radius: height / 2
             color: Theme.dark ? Qt.rgba(1, 1, 1, 0.92) : "#ffffff"
             border.width: Theme.dark ? 0 : 0.5
@@ -36,6 +65,7 @@ Item {
             border.color: Qt.rgba(0, 0, 0, 0.14)
         }
     }
+    FocusRing { of: root; radius: height / 2 }
     Glyph {
         visible: root.glyph !== ""
         name: root.glyph
@@ -45,15 +75,15 @@ Item {
         color: Qt.rgba(0, 0, 0, 0.55)
     }
     MouseArea {
+        id: area
         anchors.fill: parent
         preventStealing: true
         function setFrom(x) {
-            const v = Math.max(0, Math.min(1, x / width))
-            root.value = v
-            root.moved(v)
+            root.set(x / width)
         }
+        onReleased: settle.restart()
         onPressed: ev => setFrom(ev.x)
         onPositionChanged: ev => { if (pressed) setFrom(ev.x) }
-        onWheel: ev => { const v = Math.max(0, Math.min(1, root.value + (ev.angleDelta.y > 0 ? 0.05 : -0.05))); root.value = v; root.moved(v) }
+        onWheel: ev => root.set(root.shown + ev.angleDelta.y / 120 * 0.05)
     }
 }

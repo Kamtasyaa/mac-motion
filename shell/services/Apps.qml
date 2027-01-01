@@ -42,7 +42,8 @@ Singleton {
         const id = e.id.toLowerCase()
         return all.find(a => a.startupClass && a.startupClass.toLowerCase() === id) ?? e
     }
-    function byId(id) { return visible(DesktopEntries.byId(id)) }
+    // reading `all` too: whoever asks at login, before the list is there, asks again when it is
+    function byId(id) { return all.length ? visible(DesktopEntries.byId(id)) : null }
 
     function pick(ids) {
         for (const id of ids) {
@@ -128,13 +129,14 @@ Singleton {
         return icon(e.icon)
     }
 
+    function quoted(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'" }      // one word for sh, whatever is in it
     // Launch through Hyprland so window rules and the session environment apply.
     function launch(e) {
         if (!e) return
         e = typeof e === "string" ? byId(e) : visible(e)
         if (!e) return
-        const cmd = e.command.map(a => "'" + String(a).replace(/'/g, "'\\''") + "'").join(" ")
-        Wm.exec(e.workingDirectory ? "cd '" + e.workingDirectory + "' && " + cmd : cmd)
+        const cmd = e.command.map(quoted).join(" ")
+        Wm.exec(e.workingDirectory ? "cd " + quoted(e.workingDirectory) + " && " + cmd : cmd)
         noteRecent(e.id)
     }
     function launchId(id) {
@@ -145,12 +147,12 @@ Singleton {
     // Finder = the default file manager, launched directly: xdg-open hands URIs like trash:///
     // to whatever claims the scheme (often nobody, so the browser).
     function openFinder(path) {
-        const p = JSON.stringify(path || Settings.home)
+        const p = quoted(path || Settings.home)
         Wm.exec("sh -c 'fm=$(xdg-mime query default inode/directory); if [ -n \"$fm\" ]; then exec gtk-launch \"${fm%.desktop}\" \"$1\"; else exec xdg-open \"$1\"; fi' _ " + p)
     }
     // A file with the app it belongs to; an app's own shortcut (.desktop) starts the app. Through Hyprland: what
     // the shell starts itself ends when the shell is restarted
-    function openFile(f, isApp) { Wm.exec((isApp ? "gio launch " : "xdg-open ") + "'" + String(f).replace(/'/g, "'\\''") + "'") }
+    function openFile(f, isApp) { Wm.exec((isApp ? "gio launch " : "xdg-open ") + quoted(f)) }
     function openTerminal() { if (terminal) launch(terminal) }
 
     function noteRecent(id) {

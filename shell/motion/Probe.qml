@@ -19,6 +19,13 @@ Scope {
         function launchpad(on: bool): void { if (Shell.launchpadOpen !== on) Shell.toggleLaunchpad() }
         function popup(id: string, x: real): void { Shell.openPopup(id, Quickshell.screens[0], x, x + 30, null) }
         function closePopup(): void { Shell.closePopup() }
+        // what is open and chosen, for the tests that only have keys
+        function state(): string {
+            const d = Shell.probed["desktop"], m = Shell.probed["mission"]
+            return JSON.stringify({ popup: Shell.popup, dialog: Shell.dialog, title: Shell.question ? Shell.question.title : "", look: Shell.quickLook ? Shell.quickLook.name : "",
+                mission: Shell.missionOpen, pick: m ? m.pick : "", launchpad: Shell.launchpadOpen, spotlight: Shell.spotlightOpen, settings: Shell.settingsOpen, pane: Shell.settingsPane,
+                forceQuit: Shell.forceQuitOpen, dockKeys: Shell.dockKeys, banners: Notifs.banners.length, notes: Notifs.list.map(n => n.title), undo: d && d.undo ? d.undo.what : "", selected: d ? d.selectedPaths().map(p => p.split("/").pop()) : [] })
+        }
         // the desktop's right-click menu, on a file or (no name) on the wallpaper; and its Sort By
         function deskMenu(name: string): void { Shell.probed["desktop"].probeMenu(name) }
         function deskSort(key: string): string { const d = Shell.probed["desktop"]; if (key === "name") d.cleanUp(); else d.sortBy(key); return Object.keys(d.layout).sort((a, b) => d.layout[a][0] - d.layout[b][0] || d.layout[a][1] - d.layout[b][1]).join(" | ") }

@@ -68,10 +68,10 @@ FloatingWindow {
                 width: 96; height: 96; sourceSize: Qt.size(192, 192)
                 source: Shell.aboutApp ? Apps.iconFor(Shell.aboutApp) : ""
             }
-            Text { anchors.horizontalCenter: parent.horizontalCenter; text: Apps.nameFor(Shell.aboutApp); font.family: Theme.fontDisplay; font.pixelSize: 20; font.weight: Font.Bold; color: Theme.text }
-            Text { anchors.horizontalCenter: parent.horizontalCenter; text: win.version; font.family: Theme.font; font.pixelSize: 11; color: Theme.textSecondary }
+            Text { textFormat: Text.PlainText; anchors.horizontalCenter: parent.horizontalCenter; text: Apps.nameFor(Shell.aboutApp); font.family: Theme.fontDisplay; font.pixelSize: 20; font.weight: Font.Bold; color: Theme.text }
+            Text { textFormat: Text.PlainText; anchors.horizontalCenter: parent.horizontalCenter; text: win.version; font.family: Theme.font; font.pixelSize: 11; color: Theme.textSecondary }
             Item { width: 1; height: 18 }
-            Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Running on orchard"; font.family: Theme.font; font.pixelSize: 10; color: Theme.textTertiary }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Running on orchard"; font.family: Theme.font; font.pixelSize: 11; color: Theme.textTertiary }
         }
 
         // ---- About This Mac ----
@@ -133,6 +133,7 @@ FloatingWindow {
             }
 
             Text {
+                textFormat: Text.PlainText
                 width: parent.width; horizontalAlignment: Text.AlignHCenter
                 text: win.modelName
                 font.family: Theme.fontDisplay; font.pixelSize: 26; font.weight: Font.Bold
@@ -143,6 +144,7 @@ FloatingWindow {
                 elide: Text.ElideRight
             }
             Text {
+                textFormat: Text.PlainText
                 width: parent.width; horizontalAlignment: Text.AlignHCenter
                 text: [win.a.vendor, win.a.year].filter(x => x && !/to be filled/i.test(x)).join(", ")
                 font.family: Theme.font; font.pixelSize: 12
@@ -164,8 +166,8 @@ FloatingWindow {
                     width: parent.width
                     spacing: 10
                     topPadding: 3; bottomPadding: 3
-                    Text { width: (r.width - 10) * 0.42; horizontalAlignment: Text.AlignRight; text: r.modelData[0]; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.DemiBold; color: Theme.text }
-                    Text { width: (r.width - 10) * 0.58; text: r.modelData[1]; font.family: Theme.font; font.pixelSize: 11; color: Theme.textSecondary; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
+                    Text { textFormat: Text.PlainText; width: (r.width - 10) * 0.42; horizontalAlignment: Text.AlignRight; text: r.modelData[0]; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.DemiBold; color: Theme.text }
+                    Text { textFormat: Text.PlainText; width: (r.width - 10) * 0.58; text: r.modelData[1]; font.family: Theme.font; font.pixelSize: 11; color: Theme.textSecondary; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
                 }
             }
             Item { width: 1; height: 20 }
@@ -178,7 +180,7 @@ FloatingWindow {
             Text {
                 width: parent.width; horizontalAlignment: Text.AlignHCenter
                 text: "orchard · macOS Tahoe look for Hyprland\nMIT License"
-                font.family: Theme.font; font.pixelSize: 10
+                font.family: Theme.font; font.pixelSize: 11
                 color: Theme.textSecondary
             }
         }

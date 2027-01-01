@@ -39,6 +39,16 @@ PanelWindow {
             ev.accepted = true
             if (ev.key === Qt.Key_Escape) Shell.switcherOpen = false
             else if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter || ev.key === Qt.Key_Space) Shell.switcherCommit()
+            // as on a Mac, while the switcher is up: Q quits the app under the tile, H hides it
+            else if (ev.key === Qt.Key_Q || ev.key === Qt.Key_H) {
+                const cls = Shell.switcherApps[Shell.switcherIndex]
+                if (!cls) return
+                if (ev.key === Qt.Key_Q) Wm.quitApp(cls); else Wm.hideApp(cls)
+                const rest = Shell.switcherApps.filter(a => a !== cls)
+                Shell.switcherIndex = Math.max(0, Math.min(Shell.switcherIndex, rest.length - 1))
+                Shell.switcherApps = rest
+                if (!rest.length) Shell.switcherOpen = false
+            }
             else if (ev.key === Qt.Key_Right || ev.key === Qt.Key_Down) Shell.switcherStep(1)
             else if (ev.key === Qt.Key_Left || ev.key === Qt.Key_Up) Shell.switcherStep(-1)
         }
@@ -68,6 +78,7 @@ PanelWindow {
                         anchors.fill: parent
                         radius: 18
                         color: Theme.dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.12)
+                        border.width: Theme.strong ? 2 : 0; border.color: Theme.accent
                         visible: Shell.switcherIndex === t.index
                     }
                     Image {
@@ -81,9 +92,12 @@ PanelWindow {
             }
         }
         Text {
+            textFormat: Text.PlainText
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom; anchors.bottomMargin: 12
             text: Apps.nameFor(Shell.switcherApps[Shell.switcherIndex] || "")
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
             font.family: Theme.font; font.pixelSize: 13
             color: Theme.text
         }

@@ -17,9 +17,10 @@ Popover {
         anchors.margins: 12
         spacing: 4
         Text {
+            textFormat: Text.PlainText
             text: Qt.formatDate(root.now, "MMMM").toUpperCase()
             font.family: Theme.font; font.pixelSize: 10; font.weight: Font.Bold
-            color: Theme.red
+            color: Theme.redText
         }
         Grid {
             columns: 7
@@ -28,6 +29,7 @@ Popover {
             Repeater {
                 model: ["M", "T", "W", "T", "F", "S", "S"]
                 Text {
+                    textFormat: Text.PlainText
                     required property string modelData
                     width: (root.width - 24) / 7; height: 14
                     horizontalAlignment: Text.AlignHCenter
@@ -48,14 +50,15 @@ Popover {
                     Rectangle {
                         anchors.centerIn: parent
                         width: 15; height: 15; radius: 7.5
-                        color: Theme.red
+                        color: Theme.palette.red[2]      // white on it reads
                         visible: parent.today
                     }
                     Text {
+                        textFormat: Text.PlainText
                         anchors.centerIn: parent
                         text: parent.inMonth ? parent.day : ""
                         font.family: Theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
-                        color: parent.today ? "white" : (index % 7 >= 5 ? Theme.textSecondary : Theme.text)
+                        color: parent.today ? Theme.accentText : (index % 7 >= 5 ? Theme.textSecondary : Theme.text)
                     }
                 }
             }

@@ -10,6 +10,7 @@ Column {
     width: parent ? parent.width : 460
     spacing: 6
     Text {
+        textFormat: Text.PlainText
         visible: root.title !== ""
         x: 4
         text: root.title
@@ -29,6 +30,7 @@ Column {
         }
     }
     Text {
+        textFormat: Text.PlainText
         visible: root.footer !== ""
         x: 4; width: parent.width - 8
         wrapMode: Text.Wrap

@@ -24,7 +24,7 @@ PanelWindow {
     readonly property bool magnify: Settings.s.dockMagnify
     readonly property real maxScale: Math.max(1, Settings.s.dockMagnifySize / size)
     readonly property bool autohide: Settings.s.dockAutohide
-    property bool revealed: !autohide || hoverArea.containsMouse || dragIndex >= 0 || Shell.popup === "ctx" && Shell.popupScreen === modelData
+    property bool revealed: !autohide || Shell.dockKeys || hoverArea.containsMouse || dragIndex >= 0 || Shell.popup === "ctx" && Shell.popupScreen === modelData
 
     visible: primary && !overGame.remapping
     anchors { bottom: true; left: true; right: true }
@@ -218,7 +218,12 @@ PanelWindow {
         else if (it.id === "orchard:terminal") Wm.exec(Shell.bin + "orchard-term")
         else if (it.id === "orchard:launchpad") { tile.stopBounce(); Shell.toggleLaunchpad() }
         else if (it.id === "orchard:settings") { tile.stopBounce(); Shell.openSettings("") }
-        else Apps.launch(Apps.byId(it.id))
+        else if (Apps.byId(it.id)) Apps.launch(Apps.byId(it.id))
+        else {
+            tile.stopBounce()
+            Quickshell.execDetached(["notify-send", "-a", "Dock", "-i", "dialog-warning", "“" + nameOf(it) + "” can’t be opened",
+                "It isn’t installed any more. Drag its icon out of the Dock to remove it."])
+        }
     }
     function pin(id, on) {
         let p = pins.slice()
@@ -376,11 +381,9 @@ PanelWindow {
         else if (it.cls && entry && !acts.some(a => /^new (os )?window$/i.test(a.name)))
             app.push({ text: "New Window", action: () => Apps.launch(entry) })
         for (const a of acts)
-            app.push({ text: a.name, action: () => Wm.exec(a.command.map(x => "'" + String(x).replace(/'/g, "'\\''") + "'").join(" ")) })
+            app.push({ text: a.name, action: () => Wm.exec(a.command.map(Apps.quoted).join(" ")) })
         if (app.length) { for (const x of app) m.push(x); m.push({ sep: true }) }
-        m.push({ text: "Options", submenu: [
-            { text: it.pinned ? "Remove from Dock" : "Keep in Dock", enabled: it.id !== "orchard:finder", action: () => dock.pin(it.id, !it.pinned) },
-        ].concat(special ? [] : [{ text: "Show in Finder", action: () => Apps.openFinder("/usr/share/applications") }]) })
+        m.push({ text: it.pinned ? "Remove from Dock" : "Keep in Dock", enabled: !fixedId(it.id), action: () => dock.pin(it.id, !it.pinned) })
         m.push({ sep: true })
         if (it.cls) {
             m.push({ text: "Show All Windows", action: () => { Shell.exposeApp = it.cls; Shell.toggleMission() } })
@@ -487,7 +490,7 @@ PanelWindow {
                 Rectangle {
                     anchors.centerIn: parent
                     width: 1; height: dock.size * 0.78
-                    color: Theme.dark ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.16)
+                    color: Theme.strong ? Theme.separator : Theme.dark ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.16)
                 }
             }
 
@@ -526,6 +529,7 @@ PanelWindow {
             }
 
             DockTile {
+                id: downloadsTile
                 item: ({ id: "orchard:downloads", cls: "" })
                 iconSource: Apps.icon("folder-download")
                 label: "Downloads"
@@ -558,8 +562,46 @@ PanelWindow {
                 onContext: (x, y) => dock.ctx(x, y, [
                     { text: "Open", action: () => Apps.openFinder("trash:///") },
                     { sep: true },
-                    { text: "Empty Bin", enabled: Trash.full, action: () => Shell.confirm("emptytrash") }])
+                    { text: "Empty Bin…", enabled: Trash.full, action: () => Shell.confirm("emptytrash") }])
             }
+        }
+    }
+
+    // ---- from the keyboard: Super+F3, then ← →, Return, ↑ for the menu, Esc --------------------
+    WlrLayershell.keyboardFocus: Shell.dockKeys && primary ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    property int keyAt: 0
+    function keyTiles() {
+        const o = probeTiles()
+        for (let i = 0; i < minRep.count; i++) o.push(minRep.itemAt(i))
+        return o.concat([downloadsTile, binTile]).filter(t => t && !t.leaving)
+    }
+    function keyGo(i) {
+        const all = keyTiles()
+        keyAt = (i + all.length) % all.length
+        all.forEach((t, n) => t.keyed = Shell.dockKeys && n === keyAt)
+    }
+    Connections {
+        target: Shell
+        enabled: dock.primary
+        function onDockKeysChanged() { dock.keyGo(0); if (Shell.dockKeys) keyItem.forceActiveFocus() }
+    }
+    Item {
+        id: keyItem
+        focus: Shell.dockKeys
+        Keys.onPressed: ev => {
+            const t = dock.keyTiles()[dock.keyAt]
+            ev.accepted = true
+            if (ev.key === Qt.Key_Right || ev.key === Qt.Key_Tab) dock.keyGo(dock.keyAt + 1)
+            else if (ev.key === Qt.Key_Left || ev.key === Qt.Key_Backtab) dock.keyGo(dock.keyAt - 1)
+            else if (ev.key === Qt.Key_Home) dock.keyGo(0)
+            else if (ev.key === Qt.Key_End) dock.keyGo(-1)
+            else if (ev.key === Qt.Key_Escape) Shell.dockKeys = false
+            else if (ev.key === Qt.Key_Up && t) { Shell.dockKeys = false; t.openContext() }
+            else if ((ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter || ev.key === Qt.Key_Space) && t) { Shell.dockKeys = false; t.activated(t) }
+            else if (ev.text > " " && !(ev.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+                const all = dock.keyTiles(), ch = ev.text.toLocaleLowerCase()
+                for (let n = 1; n <= all.length; n++) if (all[(dock.keyAt + n) % all.length].label.toLocaleLowerCase().startsWith(ch)) { dock.keyGo(dock.keyAt + n); break }
+            } else ev.accepted = false
         }
     }
 

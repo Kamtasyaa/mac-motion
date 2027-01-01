@@ -1,4 +1,4 @@
-# macOS Tahoe Lock Screen. `orchard lock` fills in @WALLPAPER@ / @NAME@ / @AVATAR@.
+# macOS Tahoe Lock Screen. `orchard lock` fills in @WALLPAPER@ / @NAME@ / @AVATAR@ / @CLOCK@.
 general {
     hide_cursor = false
     grace = 0
@@ -22,10 +22,10 @@ background {
     contrast = 1.0
 }
 
-# date, then the big time (Tahoe puts them at the top)
+# date, then the big time (Tahoe puts them at the top); in English like the rest of the desktop
 label {
     monitor =
-    text = cmd[update:60000] date +"%A %-d %B"
+    text = cmd[update:60000] LC_ALL=C date +"%A %-d %B"
     color = rgba(255, 255, 255, 0.92)
     font_size = 22
     font_family = SF Pro Display Semibold
@@ -38,7 +38,7 @@ label {
 }
 label {
     monitor =
-    text = cmd[update:1000] date +"%H:%M"
+    text = cmd[update:1000] LC_ALL=C date +"@CLOCK@"
     color = rgba(255, 255, 255, 0.95)
     font_size = 112
     font_family = SF Pro Rounded Semibold
@@ -88,7 +88,7 @@ input-field {
     font_color = rgba(255, 255, 255, 1.0)
     font_family = SF Pro Text
     fade_on_empty = false
-    placeholder_text = <span foreground="##ffffffb0">Enter Password</span>
+    placeholder_text = <span foreground="##ffffffe6">Enter Password</span>
     hide_input = false
     rounding = -1
     check_color = rgba(255, 255, 255, 0.4)
@@ -103,10 +103,14 @@ input-field {
 
 label {
     monitor =
-    text = Touch ID or Enter Password
-    color = rgba(255, 255, 255, 0.0)
+    text = cmd[update:1000] grep -qs 1 /sys/class/leds/*::capslock/brightness && echo "Caps Lock is on"
+    color = rgba(255, 255, 255, 0.95)
     font_size = 11
-    position = 0, 60
+    font_family = SF Pro Text Medium
+    shadow_passes = 2
+    shadow_size = 3
+    shadow_color = rgba(0, 0, 0, 0.35)
+    position = 0, 58
     halign = center
     valign = bottom
 }

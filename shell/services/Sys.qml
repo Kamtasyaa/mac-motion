@@ -22,6 +22,12 @@ Singleton {
     readonly property real volume: sink && sink.audio ? sink.audio.volume : 0
     readonly property bool muted: sink && sink.audio ? sink.audio.muted : false
     readonly property var sinks: Pipewire.nodes.values.filter(n => n.isSink && !n.isStream && n.audio)
+    readonly property real micLevel: source && source.audio && !source.audio.muted ? source.audio.volume : 0
+    function setMicLevel(v) {
+        if (!source || !source.audio) return
+        source.audio.muted = false
+        source.audio.volume = Math.max(0, Math.min(1, v))
+    }
     function setVolume(v) {
         if (!sink || !sink.audio) return
         sink.audio.muted = false
@@ -68,14 +74,23 @@ Singleton {
             }
         }
     }
-    Process { id: blSet; property real v: 1; command: ["brightnessctl", "-q", "-c", "backlight", "set", Math.round(v * 100) + "%"] }
+    Process { id: blSet; property real v: 1; property real want: 1; onExited: if (want !== v) { v = want; running = true }
+              command: ["brightnessctl", "-q", "-c", "backlight", "set", Math.round(v * 100) + "%"] }
     function setBrightness(v) {
         v = Math.max(0.01, Math.min(1, v))
         brightness = v
-        blSet.v = v
-        blSet.running = true
+        blSet.want = v                  // a drag is faster than the tool: the last place counts
+        if (!blSet.running) { blSet.v = v; blSet.running = true }
     }
     function refreshBrightness() { blGet.running = true }
+    // the keyboard's own light, where there is one
+    property real keyLight: 0
+    Process {
+        id: klGet
+        command: ["brightnessctl", "-m", "-c", "leds", "-d", "*kbd_backlight*", "info"]
+        stdout: StdioCollector { onStreamFinished: { const f = text.trim().split(","); if (f.length >= 5) root.keyLight = parseInt(f[3]) / 100 } }
+    }
+    function refreshKeyLight() { klGet.running = true }
 
     // ---- battery -----------------------------------------------------------------------------
     readonly property var battery: UPower.displayDevice
@@ -87,7 +102,7 @@ Singleton {
         if (!hasBattery) return ""
         const s = charging ? battery.timeToFull : battery.timeToEmpty
         if (!s || s <= 0) return ""
-        const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60)
+        const all = Math.max(1, Math.round(s / 60)), h = Math.floor(all / 60), m = all % 60
         return h + ":" + (m < 10 ? "0" : "") + m
     }
     readonly property bool lowPower: PowerProfiles.profile === PowerProfile.PowerSaver
@@ -101,6 +116,14 @@ Singleton {
         (b.connected - a.connected) || (b.known - a.known) || (b.signalStrength - a.signalStrength)) : []
     readonly property var activeNetwork: networks.find(n => n.connected) ?? null
     readonly property real wifiSignal: activeNetwork ? activeNetwork.signalStrength : 0
+    function secured(n) { return n.security !== WifiSecurityType.Open && n.security !== WifiSecurityType.Owe }
+    function enterprise(n) { return n.security === WifiSecurityType.Wpa2Eap || n.security === WifiSecurityType.WpaEap || n.security === WifiSecurityType.Wpa3SuiteB192 }
+    // why joining went wrong, in words someone can act on
+    function wifiProblem(reason) {
+        return reason === ConnectionFailReason.NoSecrets || reason === ConnectionFailReason.WifiAuthTimeout || reason === ConnectionFailReason.WifiClientFailed
+            ? "The password may be wrong. Try again." : reason === ConnectionFailReason.WifiNetworkLost
+            ? "The network is out of reach." : "Couldn’t connect. Try again closer to the router."
+    }
     function setWifi(on) { Networking.wifiEnabled = on }
     function scan(on) { if (wifiDevice) wifiDevice.scannerEnabled = on }
 
@@ -118,6 +141,22 @@ Singleton {
     // ---- keyboard input source ---------------------------------------------------------------
     property string layout: ""
     property var layouts: []
+    property int layoutIndex: 0
+    property string layoutKey: ""        // the keys that switch it ("Ctrl+Space"), when they are simple to name
+    // "tr" → "Turkish", from the keyboard data itself
+    property var layoutNames: ({})
+    Process {
+        running: true
+        command: ["sed", "-n", "/^! layout/,/^$/{/^ /p}", "/usr/share/X11/xkb/rules/base.lst"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const o = {}
+                for (const l of text.split("\n")) { const m = l.match(/^\s+(\S+)\s+(.+)$/); if (m) o[m[1]] = m[2] }
+                root.layoutNames = o
+            }
+        }
+    }
+    function layoutName(code) { return layoutNames[code] || code.toUpperCase() }
     property string keyboard: ""
     Process {
         id: kbProc
@@ -131,6 +170,9 @@ Singleton {
                     if (!k) return
                     root.keyboard = k.name
                     root.layout = k.active_keymap
+                    const grp = ((k.options || "").match(/grp:(\w+)_toggle/) || [])[1]
+                    root.layoutKey = grp ? grp.split("_").map(w => ({ win: "Super", caps: "Caps Lock" })[w] || w.charAt(0).toUpperCase() + w.slice(1)).join("+") : ""
+                    root.layoutIndex = k.active_layout_index ?? 0
                     root.layouts = (k.layout || "").split(",").filter(x => x)
                 } catch (e) {}
             }
@@ -139,17 +181,10 @@ Singleton {
     Connections {
         target: Hyprland
         function onRawEvent(ev) {
-            if (ev.name === "activelayout") root.layout = ev.data.split(",").slice(1).join(",")
+            if (ev.name === "activelayout" || ev.name === "configreloaded") kbProc.running = true
         }
     }
-    readonly property string layoutShort: {
-        const l = layout.toLowerCase()
-        if (l.includes("swed")) return "SE"
-        if (l.includes("english") || l.includes("us")) return "US"
-        if (l.includes("german")) return "DE"
-        if (l.includes("french")) return "FR"
-        return layout.slice(0, 2).toUpperCase()
-    }
+    readonly property string layoutShort: (layouts[layoutIndex] || layout).slice(0, 2).toUpperCase()
     function nextLayout() { Hyprland.dispatch("hl.dsp.exec_cmd(\"hyprctl switchxkblayout all next\")") }
     function setLayout(i) { Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", String(i)]) }
 

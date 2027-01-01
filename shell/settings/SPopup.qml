@@ -10,6 +10,22 @@ Rectangle {
     property var value
     signal picked(var value)
     readonly property var cur: options.find(o => o.value === value) ?? options[0]
+    property string label               // for a screen reader; SRow fills it in
+    opacity: enabled ? 1 : 0.4
+    function open() {
+        const items = root.options.map(o => ({ text: o.text, checked: o.value === root.value, action: () => root.picked(o.value) }))
+        const p = root.mapToItem(null, 0, root.height + 2)
+        SettingsMenu.open(root.Window.window, p.x, p.y, items)
+    }
+    activeFocusOnTab: true
+    Keys.onPressed: ev => {
+        if ([Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Down, Qt.Key_Up].includes(ev.key)) { open(); ev.accepted = true }
+    }
+    Accessible.role: Accessible.ComboBox
+    Accessible.name: label
+    Accessible.description: cur ? cur.text : ""
+    Accessible.onPressAction: open()
+    FocusRing {}
     implicitWidth: Math.max(90, t.implicitWidth + 34)
     implicitHeight: 24
     radius: 6
@@ -17,6 +33,7 @@ Rectangle {
     border.width: 1
     border.color: Theme.controlBorder
     Text {
+        textFormat: Text.PlainText
         id: t
         x: 9; anchors.verticalCenter: parent.verticalCenter
         text: root.cur ? root.cur.text : ""
@@ -25,20 +42,17 @@ Rectangle {
     Rectangle {
         anchors.right: parent.right; anchors.rightMargin: 3; anchors.verticalCenter: parent.verticalCenter
         width: 17; height: 18; radius: 4
-        color: Theme.accent
+        color: Theme.selection
         Column {
             anchors.centerIn: parent
             spacing: -3
-            Glyph { name: "chevron.up"; size: 8; weight: 1.6; color: "white" }
-            Glyph { name: "chevron.down"; size: 8; weight: 1.6; color: "white" }
+            Glyph { name: "chevron.up"; size: 8; weight: 1.6; color: Theme.accentText }
+            Glyph { name: "chevron.down"; size: 8; weight: 1.6; color: Theme.accentText }
         }
     }
     MouseArea {
         anchors.fill: parent
-        onClicked: {
-            const items = root.options.map(o => ({ text: o.text, checked: o.value === root.value, action: () => root.picked(o.value) }))
-            const p = root.mapToItem(null, 0, root.height + 2)
-            SettingsMenu.open(root.Window.window, p.x, p.y, items)
-        }
+        anchors.margins: -2
+        onClicked: root.open()
     }
 }

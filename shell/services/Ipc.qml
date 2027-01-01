@@ -13,6 +13,8 @@ Item {
         function mission(): void { Shell.toggleMission() }
         function forceQuit(): void { Shell.closeAll(); Shell.forceQuitOpen = true }
         function settings(pane: string): void { Shell.openSettings(pane) }
+        function dockKeys(): void { Shell.closeAll(); Shell.dockKeys = true }
+        function menuBar(): void { Shell.focusMenuBar() }
         function about(): void { Shell.openAbout("") }
         function launch(id: string): void { Apps.launchId(id) }
         function controlCenter(): void { Shell.togglePopup("cc", Shell.mainScreen, 0, 99999) }
@@ -37,8 +39,9 @@ Item {
     IpcHandler {
         target: "osd"
         function volume(): void { Shell.showOsd("volume") }
+        function mic(): void { Sys.refreshMic(); Shell.showOsd("mic") }
         function brightness(): void { Sys.refreshBrightness(); Shell.showOsd("brightness") }
-        function keyboard(): void { Shell.showOsd("keyboard") }
+        function keyboard(): void { Sys.refreshKeyLight(); Shell.showOsd("keyboard") }
     }
     IpcHandler {                         // one window by address ("0x…"), not the focused one
         target: "window"
