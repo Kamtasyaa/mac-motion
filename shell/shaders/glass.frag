@@ -45,7 +45,7 @@ void main() {
     float rimA  = mix(0.55, 0.85, 1.0 - dark) * (0.25 + 0.75 * spec);
     float lensA = mix(0.07, 0.12, 1.0 - dark) * (0.45 + 0.55 * spec);
     float sheenA = mix(0.035, 0.07, 1.0 - dark);
-    float hairA = mix(0.45, 0.10, 1.0 - dark);
+    float hairA = mix(0.30, 0.10, 1.0 - dark);
 
     // white light over the tint, black hairline at the very edge
     float white = clamp(rim * rimA + lens * lensA + sheen * sheenA, 0.0, 1.0) * strength;

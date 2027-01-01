@@ -17,7 +17,7 @@ PanelWindow {
     visible: (Shell.dialog !== "" || Shell.forceQuitOpen) && Shell.mainScreen === modelData
     anchors { top: true; bottom: true; left: true; right: true }
     exclusionMode: ExclusionMode.Ignore
-    color: Shell.dialog !== "" ? Qt.rgba(0, 0, 0, 0.18) : "transparent"
+    color: Shell.dialog !== "" ? Qt.rgba(0, 0, 0, Theme.glassPlugin ? 0.15 : 0.18) : "transparent"   // under the glass cut-off in hypr/orchard.lua
     WlrLayershell.namespace: "orchard-overlay"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
@@ -62,6 +62,7 @@ PanelWindow {
         height: alertCol.implicitHeight + 36
         radius: 24
         tint: Theme.menu
+        shadowStrength: Theme.glassPlugin ? 0 : 1   // dimming and shadow together would count as glass
         MouseArea { anchors.fill: parent }
         Column {
             id: alertCol

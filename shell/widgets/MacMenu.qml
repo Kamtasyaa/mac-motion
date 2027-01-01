@@ -110,7 +110,7 @@ Item {
         blur: 28
         spread: -2
         offset.y: 10
-        color: Qt.rgba(0, 0, 0, Theme.dark ? 0.45 : 0.22)
+        color: Qt.rgba(0, 0, 0, Theme.glassPlugin ? (Theme.dark ? 0.26 : 0.18) : Theme.dark ? 0.45 : 0.22)
     }
     Rectangle {
         id: bg

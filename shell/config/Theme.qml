@@ -38,8 +38,8 @@ Singleton {
     // ---- text ---------------------------------------------------------------------------
     readonly property color text:       dark ? Qt.rgba(1, 1, 1, 0.88) : Qt.rgba(0, 0, 0, 0.85)
     readonly property color textSecondary: dark ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.5)
-    readonly property color textTertiary:  dark ? Qt.rgba(1, 1, 1, 0.25) : Qt.rgba(0, 0, 0, 0.26)
-    readonly property color textDisabled:  dark ? Qt.rgba(1, 1, 1, 0.25) : Qt.rgba(0, 0, 0, 0.25)
+    readonly property color textTertiary:  dark ? Qt.rgba(1, 1, 1, 0.42) : Qt.rgba(0, 0, 0, 0.26)
+    readonly property color textDisabled:  dark ? Qt.rgba(1, 1, 1, 0.34) : Qt.rgba(0, 0, 0, 0.25)
 
     // ---- materials ----------------------------------------------------------------------
     // Hyprland blurs everything behind these layers; the fill only tints the glass and
@@ -57,9 +57,9 @@ Singleton {
         onLoadFailed: root.glassPlugin = false
     }
     readonly property color menu:        solid ? (dark ? "#2a2a2c" : "#ececec")
-                                               : (dark ? Qt.rgba(0.12, 0.12, 0.13, glassPlugin ? 0.40 : 0.56) : Qt.rgba(0.97, 0.97, 0.98, glassPlugin ? 0.45 : 0.60))
+                                               : (dark ? Qt.rgba(0.12, 0.12, 0.13, glassPlugin ? 0.26 : 0.56) : Qt.rgba(0.97, 0.97, 0.98, glassPlugin ? 0.45 : 0.60))
     readonly property color popover:     solid ? (dark ? "#2a2a2c" : "#f0f0f0")
-                                               : (dark ? Qt.rgba(0.11, 0.11, 0.12, glassPlugin ? 0.36 : 0.50) : Qt.rgba(0.96, 0.96, 0.97, glassPlugin ? 0.40 : 0.52))
+                                               : (dark ? Qt.rgba(0.11, 0.11, 0.12, glassPlugin ? 0.25 : 0.50) : Qt.rgba(0.96, 0.96, 0.97, glassPlugin ? 0.40 : 0.52))
     readonly property color hud:         dark ? Qt.rgba(0.10, 0.10, 0.11, 0.62) : Qt.rgba(0.97, 0.97, 0.98, 0.66)
     readonly property color dock:        solid ? (dark ? "#323234" : "#e6e6e6")
                                                : (dark ? Qt.rgba(0.17, 0.17, 0.18, glassPlugin ? 0.13 : 0.28) : Qt.rgba(1, 1, 1, glassPlugin ? 0.13 : 0.20))

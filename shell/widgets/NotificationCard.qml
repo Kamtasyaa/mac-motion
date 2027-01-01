@@ -22,7 +22,7 @@ Item {
             y: card.height - 14 + (index + 1) * 4
             width: card.width - (index + 1) * 16; height: 14
             radius: 10
-            color: Theme.popover
+            color: Theme.glassPlugin ? Qt.alpha(Theme.popover, 0.45) : Theme.popover
             opacity: 0.8 - index * 0.25
         }
     }

@@ -18,7 +18,7 @@ Item {
         property real radius: root.radius
         property real dark: Theme.dark ? 1 : 0
         // with hyprglass on, the plugin draws the bend and edge glow: keep the hairline + a soft rim
-        property real strength: root.strength * (Theme.glassPlugin ? 0.45 : 1)
+        property real strength: root.strength * (Theme.glassPlugin ? 0.7 : 1)
         property real band: root.band
         fragmentShader: Qt.resolvedUrl("../shaders/glass.frag.qsb")
     }

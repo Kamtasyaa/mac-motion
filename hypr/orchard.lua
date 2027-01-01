@@ -531,24 +531,36 @@ do
         -- bend, the coloured edge and the blur behind, and stays out of the colour
         hg.preset("orchard", {
             tint_color           = 0x00000000,
-            blur_strength        = blur(0.8),    -- light frost: a heavy blur leaves nothing to bend
-            blur_iterations      = iters(2),
-            refraction_strength  = 1.0,
-            refraction_spread    = 0.6,
-            chromatic_aberration = 0.5,
-            fresnel_strength     = 0.45,
+            blur_strength        = blur(2.3),    -- frosted in the middle: what is behind is colour, not shapes
+            blur_iterations      = iters(3),
+            refraction_strength  = 0.7,
+            chromatic_aberration = 0.2,
+            fresnel_strength     = 0.25,
+            fresnel_tint         = 0.5,
             specular_strength    = 0.5,
-            lens_distortion      = 0.5,
-            edge_thickness_px    = 24,
+            lens_distortion      = 0.0,
+            edge_thickness_px    = 14,           -- a narrow, crisp lens along the edge …
+            edge_height          = 26,
+            fresnel_reflection   = 0.4,
+            bevel_strength       = 0.8,          -- … with a thin lit line on it
+            bevel_size           = 2,
+            bevel_tint           = 0.3,
+            -- the colours behind come through alive instead of greyed (the plugin's own dark theme
+            -- takes a fifth off both); over something bright the glass darkens until text reads
+            dark  = { brightness = 1.06, contrast = 0.94, saturation = 1.2, vibrancy = 0.35, adaptive_dim = 0.25 },
+            light = { brightness = 1.05, contrast = 1.0, saturation = 1.2, vibrancy = 0.3, adaptive_boost = 0.3 },
+            adaptive_mode        = "local",       -- by region: a menu layer covers the whole screen
+            adaptive_spread      = 200,
+            adaptive_contrast    = 4.5,
         })
-        hg.preset("orchard-dock", { inherits = "orchard", edge_thickness_px = 30, blur_strength = blur(0.4) })
+        hg.preset("orchard-dock", { inherits = "orchard", edge_thickness_px = 16, blur_strength = blur(1.0), adaptive_contrast = 0 })
         -- same cut-offs as the blur layer rules above: shadows stay out of the glass
-        hg.layer("orchard-popup",   { mask_threshold = 0.3 })
-        hg.layer("orchard-banner",  { mask_threshold = 0.3 })
+        hg.layer("orchard-popup",   { mask_threshold = 0.19 })
+        hg.layer("orchard-banner",  { mask_threshold = 0.19 })
         hg.layer("orchard-dock",    { mask_mode = "region", preset = "orchard-dock" })   -- BackgroundEffect in Dock.qml
-        hg.layer("orchard-overlay", { mask_threshold = 0.28 })
+        hg.layer("orchard-overlay", { mask_threshold = 0.19 })
         -- orchard's own windows (System Settings, About This Mac) are glass too
-        hg.preset("orchard-window", { inherits = "orchard", blur_strength = blur(1.6), blur_iterations = iters(3), edge_thickness_px = 30 })
+        hg.preset("orchard-window", { inherits = "orchard", blur_strength = blur(2.2) })
         hl.window_rule({ name = "orchard-glass-windows", tag = "+hyprglass_enabled",
             match = { class = "^(org.quickshell|quickshell)$", title = "^(System Settings|About .*)$" } })
         hl.window_rule({ name = "orchard-glass-windows-preset", tag = "+hyprglass_preset_orchard-window",
@@ -592,6 +604,7 @@ do
 end
 hl.bind("ALT + escape",         global("switcherCancel"))
 hl.bind("ALT + F4",             hl.dsp.window.close())                   -- Alt+F4 close window
+hl.bind("SUPER + CTRL + F",     hl.dsp.window.fullscreen({}))            -- Ctrl+Super+F full screen and back (⌃⌘F)
 hl.bind("CTRL + SHIFT + escape", global("forceQuit"))                    -- Ctrl+Shift+Esc Force Quit
 hl.bind("CTRL + ALT + Delete",  global("logout"))                        -- Ctrl+Alt+Del log out…
 hl.bind("SUPER + L",            sh(orch .. "lock"))                      -- Super+L lock

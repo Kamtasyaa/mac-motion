@@ -138,6 +138,7 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: ew.implicitWidth + 24; height: 26; radius: 13
                     color: Theme.popover
+                    Glass { anchors.fill: parent; radius: parent.radius }
                     Text { id: ew; anchors.centerIn: parent; text: "Edit Widgets"; font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Medium; color: Theme.text }
                 }
             }
