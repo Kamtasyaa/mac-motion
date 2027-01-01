@@ -15,7 +15,7 @@ def swipe(dys, lift=True, begin=True):
     for d in dys: mm(f"swipe update 0 {d}"); t += .008; time.sleep(max(0, t - time.monotonic()))
     if lift: mm("swipe end")
 clients = lambda: json.loads(ctl("j/clients"))
-for c in clients(): ctl(f"/dispatch hl.dsp.window.kill({{ window = 'address:{c['address']}' }})")
+for c in [c for c in clients() if "quickshell" not in c["class"]]: ctl(f"/dispatch hl.dsp.window.kill({{ window = 'address:{c['address']}' }})")
 subprocess.Popen([f"{ROOT}/tests/nested/run.sh", "sh", "kitty", "--class", "white", "-o", "background=#ffffff", "-o", "background_opacity=1", "-o", "cursor=#ffffff",
     "sh", "-c", "sleep 600"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 for _ in range(50):

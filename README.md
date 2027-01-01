@@ -83,6 +83,11 @@ Testler gerçek oturuma dokunmaz: kendi ev klasörü olan, iç içe ikinci bir H
 tests/rehearse.sh                # prova oturumunu kurar ve açar
 python3 tests/genie_stress.py    # uçarken kapatma, reload, eklentiyi sökme
 tests/appearance.sh              # açık/koyu geçişi
+python3 tests/keys.py            # fare olmadan: Mission Control, menüler, Dock, ayarlar, geri alma, bildirimler
+python3 tests/tour.py            # her paneli ve ayar bölmesini açar, resmini çeker (appearance=light gibi ayarlarla da)
+python3 tests/glass_text.py      # camdaki yazı, arkasında zıt renkli pencere varken okunuyor mu
+python3 tests/contrast.py        # temanın renkleri 4,5:1 (prova oturumu gerekmez)
+python3 tests/backend.py         # bin/orchard komutları, her şeyin yerine taklidi konarak (prova oturumu gerekmez)
 tests/nested/run.sh stop         # kapatır
 ```
 

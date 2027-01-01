@@ -20,7 +20,7 @@ if __name__ == "__main__":
         ipc("probe", "launchpad", "true"); time.sleep(.6)
     r = raw(lp, "launchpad"); frames2("Uygulama ızgarası", r)
     run("grim", "-o", "TEST", f"{ROOT}/build/launchpad.png"); ipc("probe", "launchpad", "false")
-    pid = subprocess.run("pgrep -f '^quickshell -p .*mac-motion/orchard/shell' | head -1", shell=True, capture_output=True, text=True).stdout.strip()
+    pid = subprocess.run("pgrep -f '^quickshell -p .*/build/home/.*/shell' | head -1", shell=True, capture_output=True, text=True).stdout.strip()
     env = dict(l.split("=", 1) for l in open(f"/proc/{pid}/environ").read().split("\0") if "=" in l)
     note = lambda s: subprocess.run(["notify-send", "-a", "Deneme", s, "mac-motion"], env=env)
     def ban():

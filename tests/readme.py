@@ -29,7 +29,7 @@ def window(x, y, w, h, file, first, light=False):
     return new[0]
 def desk(m):
     """Light or Dark, with two fresh windows (ours: everything in the rehearsal session is)"""
-    for c in clients(): ctl(f"/dispatch hl.dsp.window.kill({{ window = 'address:{c['address']}' }})")
+    for c in [c for c in clients() if "quickshell" not in c["class"]]: ctl(f"/dispatch hl.dsp.window.kill({{ window = 'address:{c['address']}' }})")
     ipc("shell", "appearance", m); time.sleep(1.5); l = m == "light"
     w = window(560, 80, 700, 480, T + "/hypr/orchard.lua", 88, l), window(170, 200, 760, 480, T + "/motion.json", 3, l); time.sleep(1); return w
 def film(name, act, crop, width, fps=30, quality=72):

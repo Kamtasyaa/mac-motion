@@ -30,6 +30,13 @@ kur)
     rm -rf "$OPT.new"; mkdir -p "$OPT.new"
     tar -C "$HERE/orchard" --exclude=.git --exclude='*.so' --exclude='*.so.new' -cf - . | tar -C "$OPT.new" -xf -
     cp "$HERE/install.sh" "$OPT.new/mac-motion.sh"
+    # nothing broken changes places with something that works
+    for f in "$OPT.new"/bin/*; do case "$(head -n1 "$f")" in
+        *bash*|*/sh*) bash -n "$f" || die "$(basename "$f") bozuk, kurulmadı." ;;
+        *python*) python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$f" || die "$(basename "$f") bozuk, kurulmadı." ;;
+    esac; done
+    if command -v luac >/dev/null; then for f in "$OPT.new"/hypr/*.lua; do luac -p "$f" || die "$(basename "$f") bozuk, kurulmadı."; done; fi
+    python3 -m json.tool "$OPT.new/motion.json" >/dev/null || die "motion.json bozuk, kurulmadı."
     if [ -n "$built" ]; then
         install -m755 "$P/mac-motion.so" "$OPT.new/plugins/mac-motion/mac-motion.so"
         echo "$ver" >"$OPT.new/plugins/mac-motion/built-for"

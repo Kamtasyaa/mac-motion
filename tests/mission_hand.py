@@ -7,6 +7,7 @@ SOCK = max(glob.glob(f"/run/user/{os.getuid()}/mmt/hypr/*/.socket.sock"), key=os
 def ctl(cmd):
     s = socket.socket(socket.AF_UNIX); s.connect(SOCK); s.sendall(cmd.encode()); r = s.recv(65536).decode(); s.close(); return r
 mm = lambda c: ctl("/macmotion " + c)
+mm("swipe end")       # a run that broke off may have left its fingers down
 DIST = 300
 def swipe(dys, fingers=3, lift=True, begin=True):
     if begin: mm(f"swipe begin {fingers}")
@@ -27,6 +28,9 @@ def smooth(name, t, v, most):
     g = [t[i] - t[i-1] for i in range(k[0] + 1, k[-1] + 1) if t[i] - t[i-1] < 150]
     j = max(abs(v[i] - v[i-1]) for i in k)
     say(j <= most, name, f"biggest step {j:.3f} (limit {most}), frames avg {sum(g)/max(1,len(g)):.1f} worst {max(g or [0])} ms, >25 ms: {sum(x > 25 for x in g)}")
+for i in range(3 if "kitty" not in ctl("j/clients") else 0):      # something to spread out, and an app in front for App Exposé
+    subprocess.Popen([f"{ROOT}/tests/nested/run.sh", "sh", "kitty", "sh", "-c", "sleep 999"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True); time.sleep(.6)
+import json; ctl(f"/dispatch hl.dsp.focus({{ window = 'address:{json.loads(ctl('j/clients'))[0]['address']}' }})"); time.sleep(.3)
 shut = lambda: (ipc("shell", "close"), time.sleep(.9))
 shut()
 # slowly to half-way, hold still for a second, a little back, on, lift

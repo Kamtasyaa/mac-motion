@@ -14,7 +14,7 @@ def click(x, y): mm(f"hand {x} {y}"); time.sleep(.05); mm(f"hand {x} {y} down");
 bad = 0
 def say(ok, name, more=""):
     global bad; bad += not ok; print("ok  " if ok else "FAIL", name, more, flush=True)
-for c in json.loads(ctl("j/clients")): ctl(f"/dispatch hl.dsp.window.kill({{ window = 'address:{c['address']}' }})")
+for c in [c for c in json.loads(ctl("j/clients")) if "quickshell" not in c["class"]]: ctl(f"/dispatch hl.dsp.window.kill({{ window = 'address:{c['address']}' }})")
 for f in ("yeni ad.txt",): 
     if os.path.exists(f"{D}/{f}"): os.rename(f"{D}/{f}", f"{D}/bir.txt")
 time.sleep(.5); ipc("shell", "close"); shoot("0-icons")
