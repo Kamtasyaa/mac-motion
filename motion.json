@@ -40,6 +40,7 @@
         "press": { "response": 0.18, "damping": 0.8 }
     },
     "mission": {
+        "finger":   { "distance": 300, "flick": 1.0, "far": 0.35 },
         "open":     { "response": 0.42, "damping": 1.0 },
         "relayout": { "response": 0.38, "damping": 0.95 },
         "return":   { "response": 0.34, "damping": 0.85 }

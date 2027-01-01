@@ -13,6 +13,7 @@ FrameAnimation {
     property bool animate: true                   // false: follow the target without moving
     property var initial: undefined               // where to start from when created (default: at the target)
     property bool ready: false
+    property bool held: false                     // a hand has it: `value` is set from outside, nothing moves by itself
     property bool fresh: false                    // no frame shown yet since it started
     signal settled()
 
@@ -22,6 +23,7 @@ FrameAnimation {
     Component.onCompleted: { value = initial === undefined ? target : initial; ready = true; go() }
 
     function go() {
+        if (held) return
         if (!animate) { jump(target); return }
         if (value === target && velocity === 0) return
         if (!running) { fresh = true; start() }
@@ -41,6 +43,8 @@ FrameAnimation {
         velocity = speed || 0
         go()
     }
+    function hold() { held = true; stop(); velocity = 0 }
+    function release(speed) { held = false; velocity = speed || 0; go() }
     // push without changing the target
     function kick(speed) { velocity += speed; go() }
     function advance(dt) {

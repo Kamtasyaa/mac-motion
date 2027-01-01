@@ -530,7 +530,7 @@ FloatingWindow {
             }
             SGroup {
                 title: "Mission Control"
-                SRow { label: "Mission Control"; sub: "Super+Tab or F3, or swipe up with four fingers"
+                SRow { label: "Mission Control"; sub: "Super+Tab or F3, or swipe up with three fingers"
                     SButton { text: "Open"; onClicked: { Shell.settingsOpen = false; Shell.toggleMission() } } }
                 SRow { label: "Spaces"; sub: "One per screen; windows overlap. Mission Control can add more"; last: true }
             }
@@ -743,8 +743,8 @@ FloatingWindow {
             SGroup {
                 title: "More Gestures"
                 SRow { label: "Swipe between full-screen apps"; sub: "Swipe left or right with three fingers" }
-                SRow { label: "Mission Control"; sub: "Swipe up with four fingers" }
-                SRow { label: "App Exposé"; sub: "Swipe down with four fingers" }
+                SRow { label: "Mission Control"; sub: "Swipe up with three or four fingers; it follows your hand" }
+                SRow { label: "App Exposé"; sub: "Swipe down with three or four fingers" }
                 SRow { label: "Apps"; sub: "Pinch with four fingers"; last: true }
             }
         }

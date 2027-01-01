@@ -897,16 +897,16 @@ void main() {
             g_pSeatManager->sendPointerFrame();
             return "ok";
         }
-        if (verb == "swipe") { // swipe begin FINGERS · swipe update DX · swipe end, as from a trackpad
+        if (verb == "swipe") { // swipe begin FINGERS · swipe update DX [DY] · swipe end, as from a trackpad
             std::string what;
-            double      x = 3;
-            in >> what >> x;
+            double      x = 3, y = 0;
+            in >> what >> x >> y;
             const uint32_t T = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
             static uint32_t fingers = 3;
             if (what == "begin")
                 g_pInputManager->onSwipeBegin({.timeMs = T, .fingers = fingers = uint32_t(x)});
             else if (what == "update")
-                g_pInputManager->onSwipeUpdate({.timeMs = T, .fingers = fingers, .delta = Vector2D{x, 0.0}});
+                g_pInputManager->onSwipeUpdate({.timeMs = T, .fingers = fingers, .delta = Vector2D{x, y}});
             else
                 g_pInputManager->onSwipeEnd({.timeMs = T});
             return "ok";

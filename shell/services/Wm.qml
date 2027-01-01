@@ -24,6 +24,10 @@ Singleton {
 
     // ---- live client list ------------------------------------------------------------------
     function refresh() { refreshTimer.restart() }
+    // without waiting for more to come. Hyprland says nothing when a window was only dragged or resized,
+    // so whoever draws windows where they are asks first; `listed` counts the answers
+    property int listed: 0
+    function refreshNow() { refreshTimer.stop(); clientsProc.running = true; wsProc.running = true }
     // Everything floats on a Mac. A window can still end up tiled (it was on a special workspace
     // when orchard came in, or came back from one), and Hyprland draws every floating window over
     // every tiled one, so clicking it would never bring it to the front: float it.
@@ -41,6 +45,7 @@ Singleton {
                 try {
                     root.clients = JSON.parse(text).filter(c => c.mapped && c["class"] !== "" && !c.title.startsWith("orchard-"))
                 } catch (e) {}
+                root.listed++
             }
         }
     }

@@ -687,8 +687,18 @@ hl.bind("F4",                   global("launchpad"))
 hl.bind("XF86LaunchB",          global("launchpad"))
 -- One Space per screen and windows overlap freely, like a Mac with a single desktop: no
 -- number keys or swipes that hop between workspaces (Mission Control can still add Spaces).
-hl.gesture({ fingers = 4, direction = "up",   action = function() hl.dispatch(global("mission")) end })
-hl.gesture({ fingers = 4, direction = "down", action = function() hl.dispatch(global("appExpose")) end })
+-- Up and down: Mission Control and App Exposé follow the hand, so every movement goes to the shell
+-- (shell/services/Hand.qml).
+do
+    local function tell(...) hl.dispatch(hl.dsp.event(table.concat({ "mission", ... }, ","))) end
+    for _, n in ipairs({ 3, 4 }) do
+        hl.gesture({ fingers = n, direction = "vertical", action = {
+            start  = function(e) tell("begin", tostring(e.direction):lower()) end,
+            update = function(e) tell("move", string.format("%.3f", e.delta.y), e.time_ms) end,
+            finish = function(e) tell("end", e.time_ms, tostring(e.cancelled)) end,
+        } })
+    end
+end
 hl.gesture({ fingers = 4, direction = "pinch", action = function() hl.dispatch(global("launchpad")) end })
 
 -- screenshots: Print selection, Super+Print whole screen, Super+Shift+S toolbar (like Windows)

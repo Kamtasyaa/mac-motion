@@ -9,21 +9,24 @@ import qs.motion
 import qs.services
 import qs.widgets
 
-// Mission Control (Super+Tab / F3 / four fingers up): every window of the current Space spread out
+// Mission Control (Super+Tab / F3 / three fingers up): every window of the current Space spread out
 // as live previews, the Spaces bar on top (click to switch, + to add, drop a window on a
-// Space to move it). App Exposé (four fingers down) shows one app's windows.
+// Space to move it). App Exposé (three fingers down) shows one app's windows.
 PanelWindow {
     id: win
     required property ShellScreen modelData
     screen: modelData
     readonly property var mon: Hyprland.monitorFor(modelData)
     readonly property bool want: Shell.missionOpen
-    visible: want || tSpring.running || t > 0
+    readonly property bool live: want || tSpring.running || t > 0
+    // never taken down: making the surface anew took 150 ms, and the hand was well on its way by then.
+    // Unused it waits behind the windows, next to the wallpaper: nothing to click, nothing drawn
+    mask: Region { width: win.live ? win.width : 0; height: win.live ? win.height : 0 }
     anchors { top: true; bottom: true; left: true; right: true }
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
     WlrLayershell.namespace: "orchard-mission"
-    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.layer: live ? WlrLayer.Overlay : WlrLayer.Background
     WlrLayershell.keyboardFocus: want && Shell.mainScreen === modelData ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     readonly property int wsId: mon && mon.activeWorkspace ? mon.activeWorkspace.id : 1
@@ -40,18 +43,50 @@ PanelWindow {
     // opening turns it around from where it is.
     readonly property real t: Math.max(0, tSpring.value)
     Spring { id: tSpring; target: win.want && win.primed ? 1 : 0; spec: Motion.spec("mission.open"); onSettled: if (!win.want) win.finish() }
+    // fingers on the trackpad (services/Hand.qml): they set the value, the spring takes over when they lift.
+    // `late` is what they had moved before the pictures were there, made up for in a moment
+    Spring { id: late; spec: ({ response: 0.16, damping: 1 }); onValueChanged: win.follow() }
+    property real flung: 0               // let go before the pictures were there: the speed to start with
+    function follow() {
+        if (!Hand.held || !primed) return
+        const p = Hand.pull + late.value
+        tSpring.value = p <= 1 ? Math.max(0, p) : 1 + 0.05 * (1 - Math.exp(-3 * (p - 1)))
+    }
+    onPrimedChanged: {
+        if (!primed) return
+        if (Hand.held) { late.from(-Hand.pull); follow() }
+        else if (flung > 0) tSpring.kick(flung)
+        flung = 0
+    }
+    Connections {
+        target: Hand
+        function onGrabbed() { late.jump(0); win.flung = 0; tSpring.hold() }
+        function onPullChanged() { win.follow() }
+        function onLetGo(speed) {
+            late.jump(0)
+            if (win.want && !win.primed) { win.flung = speed; speed = 0 }
+            tSpring.release(speed)
+            if (!win.want && !tSpring.running) win.finish()      // pulled all the way back: already there
+        }
+    }
+    onTChanged: if (Shell.mainScreen === modelData) Shell.missionShown = t
+    onAppChanged: if (Shell.mainScreen === modelData) Shell.missionApp = app
+    // held still just after the start, the real windows must not show through next to their pictures
+    Spring { id: cover; target: Hand.held && win.want && win.primed ? 1 : 0; spec: Motion.spec("fade.quick") }
     property string app: ""              // App Exposé's app, kept until the windows are back
     property var then: null
     // the first pictures of the windows arrive a frame or two after opening. Until then the real
-    // windows are still what you see, so nothing moves before the copies are there (6 frames at most)
+    // windows are still what you see, so nothing moves before the copies are there, and where the
+    // windows are now is known (6 frames at most)
     property bool primed: false
+    property int listedBefore: 0
     FrameAnimation {
         property int n: 0
         running: win.want && !win.primed
         onRunningChanged: n = 0
-        onTriggered: if (++n > 6 || n > 1 && Array.from(stage.children).every(c => c.captured !== false)) win.primed = true
+        onTriggered: if (++n > 6 || n > 1 && Wm.listed !== win.listedBefore && Array.from(stage.children).every(c => c.captured !== false)) win.primed = true
     }
-    onWantChanged: if (want) { if (!visible || t === 0) primed = false; then = null; app = Shell.exposeApp; keys.forceActiveFocus() }
+    onWantChanged: if (want) { if (t === 0) { primed = false; listedBefore = Wm.listed; Wm.refreshNow() } then = null; app = Shell.exposeApp; keys.forceActiveFocus() }
     function close(fn) { then = fn || null; Shell.missionOpen = false }
     function finish() { const f = then; then = null; app = ""; Shell.exposeApp = ""; if (f) f() }
 
@@ -59,12 +94,12 @@ PanelWindow {
     // so shadows and title bars (not part of those pictures) dissolve instead of blinking off
     Image {
         anchors.fill: parent
-        source: win.visible ? Theme.wallpaperUrl : ""
+        source: Theme.wallpaperUrl
         sourceSize: Qt.size(win.width * 2, win.height * 2)
         fillMode: Image.PreserveAspectCrop
         asynchronous: false
         // never quite 0: the picture is handed to the GPU before anything moves, not on the first moving frame
-        opacity: Math.max(0.004, Math.min(1, win.t * 5))
+        opacity: Math.max(0.004, Math.min(1, win.t * 5), cover.value)
     }
     Rectangle {
         anchors.fill: parent
@@ -202,7 +237,7 @@ PanelWindow {
             // client list is rebuilt on every focus change, so hidden tiles re-captured every window
             // on every click (Hyprland reports each as a screencast)
             // keyed by window: a refresh of the list moves tiles, it doesn't rebuild them
-            model: ScriptModel { values: win.visible ? win.wins : []; objectProp: "address" }
+            model: ScriptModel { values: win.live ? win.wins : []; objectProp: "address" }
             Item {
                 id: tile
                 required property var modelData
@@ -250,7 +285,7 @@ PanelWindow {
                     color: "transparent"
                     border.width: 4
                     border.color: Theme.accent
-                    visible: mouse.containsMouse && !tile.dragging
+                    visible: mouse.containsMouse && !tile.dragging && !Hand.held && win.t > 0.95
                 }
                 // drawn once at the window's own size and scaled as a picture, so the rounded corners and
                 // the shadow are not rebuilt at a new size on every frame

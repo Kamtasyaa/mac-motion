@@ -91,6 +91,8 @@ Singleton {
     property bool launchpadOpen: false
     property bool missionOpen: false
     property string exposeApp: ""        // App Exposé: Mission Control for one app
+    property real missionShown: 0        // how far open it is right now, and for which app (main screen)
+    property string missionApp: ""
     property bool switcherOpen: false
     property bool forceQuitOpen: false
     property bool screenshotBarOpen: false

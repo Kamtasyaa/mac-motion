@@ -33,8 +33,8 @@ screenshot, …), clipboard history, emoji and web search, with the mode buttons
 **Control Centre** (Wi-Fi, Bluetooth, Low Power, Now Playing, Focus, display brightness,
 sound output) and **Notification Centre** with grouped notifications, banners and a calendar.
 
-**Mission Control** (Super+Tab, F3, four-finger swipe up) with live window previews and the Spaces bar:
-click to switch, + to add, drag a window onto a Space to move it. **App Exposé** (four fingers down).
+**Mission Control** (Super+Tab, F3, three-finger swipe up that follows your hand) with live window previews and the Spaces bar:
+click to switch, + to add, drag a window onto a Space to move it. **App Exposé** (three fingers down).
 
 **Apps** (F4, pinch): the Tahoe app grid with search, category pills and pages.
 
@@ -124,7 +124,7 @@ normal shortcuts (Ctrl+C copies, Ctrl+Shift+C in terminals, Alt+← goes back).
 | Ctrl+Alt+Super+R | back to your own desktop |
 
 One Space per screen, windows overlap freely (`orchard gather` pulls stray windows onto it when
-orchard starts). Trackpad: four fingers up opens Mission Control, four down App Exposé, pinch
+orchard starts). Trackpad: three fingers up opens Mission Control, three down App Exposé, pinch
 opens Apps.
 
 ## Configuration
