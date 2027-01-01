@@ -20,6 +20,7 @@ Singleton {
         for (let i = 0; i < list.length; i++) if (want && list[i].name === want) return list[i]
         return list.length ? list[0] : null
     }
+    property bool recording: false       // `orchard record` is running: the red button in the menu bar
     property string popup: ""            // "apple" | "app:N" | "cc" | "nc" | "wifi" | "battery" | "bt" | "sound" | "input" | "tray:N" | "media"
     property var popupScreen: null
     property real popupX: 0              // left edge of the menu title that opened it

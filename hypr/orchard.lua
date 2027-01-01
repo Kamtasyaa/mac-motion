@@ -639,6 +639,7 @@ hl.gesture({ fingers = 4, direction = "pinch", action = function() hl.dispatch(g
 hl.bind("Print",                    sh(orch .. "screenshot region"))
 hl.bind("SUPER + Print",            sh(orch .. "screenshot screen"))
 hl.bind("SUPER + SHIFT + S",        global("screenshotBar"))
+hl.bind("SUPER + SHIFT + R",        sh(orch .. "record"))                    -- screen recording: start / stop
 hl.bind("CTRL + Print",             sh(orch .. "screenshot region --clipboard"))
 
 -- media keys with the Tahoe HUD (16 steps, like a Mac)

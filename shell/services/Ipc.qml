@@ -19,6 +19,7 @@ Item {
         function notifications(): void { Shell.togglePopup("nc", Shell.mainScreen, 0, 99999) }
         function confirm(kind: string): void { Shell.confirm(kind) }
         function screenshotBar(): void { Shell.closeAll(); Shell.screenshotBarOpen = true }
+        function recording(on: bool): void { Shell.recording = on }
         function close(): void { Shell.closeAll() }
         function popup(id: string, x: real): void { Shell.openPopup(id, Shell.mainScreen, x, x + 30) }
         function appearance(mode: string): void { Settings.s.appearance = mode }

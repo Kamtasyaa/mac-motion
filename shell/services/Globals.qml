@@ -27,10 +27,13 @@ Item {
     G { name: "controlCenter";  onPressed: Shell.togglePopup("cc", Shell.mainScreen, 0, 99999) }
     G { name: "notifications";  onPressed: Shell.togglePopup("nc", Shell.mainScreen, 0, 99999) }
 
-    // Light/Dark reaches GTK, icons, Hyprland borders and Terminal windows too
-    Connections {
-        target: Theme
-        function onDarkChanged() { Quickshell.execDetached([Shell.bin + "orchard", "appearance", Theme.dark ? "dark" : "light"]) }
+    // Light/Dark reaches GTK, icons, Hyprland borders and Terminal windows too. Not before the settings
+    // are read: until then the appearance is "auto", and by day a "light" ran against the real "dark"
+    // and sometimes won in open Terminals.
+    function applyAppearance() {
+        if (Settings.loaded) Quickshell.execDetached([Shell.bin + "orchard", "appearance", Theme.dark ? "dark" : "light"])
     }
-    Component.onCompleted: Quickshell.execDetached([Shell.bin + "orchard", "appearance", Theme.dark ? "dark" : "light"])
+    Connections { target: Theme; function onDarkChanged() { applyAppearance() } }
+    Connections { target: Settings; function onLoadedChanged() { applyAppearance() } }
+    Component.onCompleted: applyAppearance()
 }

@@ -108,12 +108,33 @@ PanelWindow {
             spacing: 2
             layoutDirection: Qt.LeftToRight
 
+            // a screen recording is running: click stops it
+            Item {
+                visible: Shell.recording
+                implicitWidth: 30; implicitHeight: Theme.barHeight
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: parent.width; height: Theme.barHeight - 3; radius: height / 2
+                    color: Theme.barHighlight
+                    opacity: recMouse.pressed ? 1 : 0
+                }
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 15; height: 15; radius: 7.5; color: "#ff453a"
+                    Rectangle { anchors.centerIn: parent; width: 6; height: 6; radius: 1.5; color: "white" }
+                }
+                MouseArea { id: recMouse; anchors.fill: parent; onClicked: Quickshell.execDetached([Shell.bin + "orchard", "record"]) }
+            }
+
             // app status items (StatusNotifierItems), monochrome like macOS extras
             Repeater {
                 model: SystemTray.items
                 Item {
                     id: tray
                     required property SystemTrayItem modelData
+                    // the network applet's own Wi-Fi icon: the bar already has one. The applet itself
+                    // keeps running, it asks for passwords.
+                    visible: !(modelData.id === "nm-applet" && Settings.s.showWifi && Sys.wifiDevice !== null)
                     width: 26; height: bar.height
                     Rectangle {
                         anchors.centerIn: parent

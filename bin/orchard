@@ -7,6 +7,7 @@
 #   orchard power sleep|restart|shutdown|logout|lock
 #   orchard lock                               macOS lock screen (hyprlock)
 #   orchard screenshot screen|region|window [--clipboard]
+#   orchard record                             screen recording: starts, or stops the running one
 #   orchard sound <name>                       UI sound (screenshot, trash, volume, alert, login)
 #   orchard quit-app                           close every window of the frontmost app
 #   orchard build-plugins                      build hyprbars (title bars) for the running Hyprland
@@ -274,6 +275,31 @@ for c in json.load(sys.stdin):
         sound screenshot
         ipc shot thumb "$file"
     fi
+}
+
+# One command both ways. The one that started the recording waits for its end, so the red button goes
+# and the notification comes however it ended. No sound in the file (add --audio below for that).
+record() {
+    local pidf="${XDG_RUNTIME_DIR:-/tmp}/orchard-record.pid" pid dir file out rc=0
+    pid="$(cat "$pidf" 2>/dev/null || true)"
+    if [[ "$pid" =~ ^[0-9]+$ && "$(cat "/proc/$pid/comm" 2>/dev/null)" == wf-recorder ]]; then
+        kill -INT "$pid"; return 0      # INT: it finishes the file properly
+    fi
+    if ! command -v wf-recorder >/dev/null; then
+        notify-send -a "Screen Recording" "Screen recording needs wf-recorder" "sudo pacman -S wf-recorder" || true; return 1
+    fi
+    dir="$(xdg-user-dir VIDEOS 2>/dev/null || echo "$HOME/Videos")"; mkdir -p "$dir"
+    file="$dir/Screen Recording $(date '+%Y-%m-%d at %H.%M.%S').mp4"
+    out="$(hyprctl monitors -j | python3 -c 'import sys,json
+print(next(m["name"] for m in json.load(sys.stdin) if m["focused"]))')"
+    wf-recorder -o "$out" -x yuv420p -p preset=veryfast -p crf=20 -f "$file" </dev/null >"$STATE/record.log" 2>&1 &
+    pid=$!; echo "$pid" >"$pidf"
+    ipc shell recording true
+    wait "$pid" || rc=$?
+    rm -f "$pidf"
+    ipc shell recording false
+    if [[ -s "$file" ]]; then notify-send -a "Screen Recording" -i video-x-generic "Screen recording saved" "${file/#$HOME/\~}" || true
+    else notify-send -a "Screen Recording" "Screen recording failed" "$(tail -n 1 "$STATE/record.log")" || true; return "$((rc ? rc : 1))"; fi
 }
 
 quit_app() {
@@ -582,6 +608,7 @@ case "$cmd" in
     lock)       lock "$@" ;;
     sound)      sound "$@" ;;
     screenshot) screenshot "$@" ;;
+    record)     record ;;
     quit-app)   quit_app ;;
     fit)        gather; fit ;;
     gather)     gather ;;
