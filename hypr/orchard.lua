@@ -98,6 +98,22 @@ do
     if f then ON_AC = f:read("l") ~= "0"; f:close() end
 end
 
+-- Light or Dark, as `orchard appearance` last wrote it: a reload must come back in the same one.
+-- What depends on it goes through follow(): run now, and again by orchard_appearance() (called by
+-- `orchard appearance` with hyprctl eval) when it changes, so nothing waits for the next reload.
+local DARK = false
+do
+    local f = io.open((os.getenv("XDG_STATE_HOME") or (HOME .. "/.local/state")) .. "/orchard/appearance")
+    if f then DARK = f:read("l") == "dark"; f:close() end
+end
+local followers = {}
+local function follow(fn) followers[#followers + 1] = fn; fn(DARK) end
+function orchard_appearance(mode) for _, fn in ipairs(followers) do fn(mode == "dark") end end
+follow(function(dark)
+    local edge = dark and "rgba(ffffff26)" or "rgba(00000033)"
+    hl.config({ general = { col = { active_border = edge, inactive_border = edge } } })
+end)
+
 hl.config({
     general = {
         gaps_in          = 0,
@@ -108,10 +124,6 @@ hl.config({
         resize_on_border = true,
         extend_border_grab_area = 12,
         hover_icon_on_border    = true,
-        col = {
-            active_border   = "rgba(00000033)",
-            inactive_border = "rgba(00000026)",
-        },
         snap = {
             enabled      = true,
             window_gap   = 8,
@@ -435,13 +447,8 @@ end
 local PLUGIN_DIR = (os.getenv("XDG_DATA_HOME") or (HOME .. "/.local/share")) .. "/orchard/plugins/"
 local function exists(path) local f = io.open(path) if f then f:close() return true end return false end
 if exists(PLUGIN_DIR .. "hyprbars.so") and pcall(hl.plugin.load, PLUGIN_DIR .. "hyprbars.so") and hl.plugin.hyprbars then
-    local mf = io.open((os.getenv("XDG_STATE_HOME") or (HOME .. "/.local/state")) .. "/orchard/appearance")
-    local dark = mf and mf:read("l") == "dark"
-    if mf then mf:close() end
     hl.config({ plugin = { hyprbars = {
         bar_height                 = 28,
-        bar_color                  = dark and "rgb(2c2c2e)" or "rgb(ececec)",
-        ["col.text"]               = dark and "rgb(dcdcdc)" or "rgb(4d4d4d)",
         bar_text_font              = "SF Pro Text",
         bar_text_size              = 10,
         bar_text_weight            = "semibold",
@@ -452,10 +459,19 @@ if exists(PLUGIN_DIR .. "hyprbars.so") and pcall(hl.plugin.load, PLUGIN_DIR .. "
         bar_part_of_window         = true,
         bar_precedence_over_border = true,
         icon_on_hover              = true,
-        inactive_button_color      = dark and "rgb(4b4b4d)" or "rgb(d1d1d1)",
         on_double_click            = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized" })']],   -- becomes a Mac zoom (window.fullscreen hook)
         bar_blur                   = true,   -- only bars with a translucent colour blur (the glass ones below)
     } } })
+    follow(function(dark)
+        hl.config({ plugin = { hyprbars = {
+            bar_color             = dark and "rgb(2c2c2e)" or "rgb(ececec)",
+            ["col.text"]          = dark and "rgb(dcdcdc)" or "rgb(4d4d4d)",
+            inactive_button_color = dark and "rgb(4b4b4d)" or "rgb(d1d1d1)",
+        } } })
+        -- hyprbars keeps the drawn title until it changes; a new colour from a rule makes it draw again
+        hl.window_rule({ name = "bars-title", match = { class = ".*" },
+            ["hyprbars:title_color"] = dark and "rgb(dcdcdc)" or "rgb(4d4d4d)" })
+    end)
     -- glass apps (Terminal, hearth): the bar takes the body's translucent colour, so bar + body are one slab
     local solid = false
     do
@@ -463,8 +479,10 @@ if exists(PLUGIN_DIR .. "hyprbars.so") and pcall(hl.plugin.load, PLUGIN_DIR .. "
         if sf then solid = (sf:read("a") or ""):find('"reduceTransparency"%s*:%s*true') ~= nil; sf:close() end
     end
     if not solid then
-        hl.window_rule({ name = "bars-glass-apps", match = { class = "^(kitty|dev\\.hearth\\.Hearth)$" },
-            ["hyprbars:bar_color"] = dark and "rgba(1e1e1ec7)" or "rgba(ffffffc7)" })
+        follow(function(dark)
+            hl.window_rule({ name = "bars-glass-apps", match = { class = "^(kitty|dev\\.hearth\\.Hearth)$" },
+                ["hyprbars:bar_color"] = dark and "rgba(1e1e1ec7)" or "rgba(ffffffc7)" })
+        end)
     end
     -- traffic lights, left to right: close · minimise · full screen
     local function button(color, icon, action)
@@ -523,16 +541,13 @@ do
         local gb = tonumber(host.glass_blur) or 1
         local function blur(s) return s * gb end
         local function iters(n) return math.max(1, math.floor(n * gb + 0.5)) end
-        local mf = io.open((os.getenv("XDG_STATE_HOME") or (HOME .. "/.local/state")) .. "/orchard/appearance")
-        local dark = mf and mf:read("l") == "dark"
-        if mf then mf:close() end
         hg.config({
             enabled       = false,               -- windows keep their own look; only the layers below
-            default_theme = dark and "dark" or "light",
             default_preset = "orchard",
             layers = { enabled = true, mask_mode = "contour", mask_feather = 0.05 },
             debug  = { timers = true },          -- `hyprctl hyprglass stats`: GPU time per stage
         })
+        follow(function(dark) hg.config({ default_theme = dark and "dark" or "light" }) end)
         -- the shell draws its own tint, rim and sheen (widgets/Glass.qml): the plugin adds the
         -- bend, the coloured edge and the blur behind, and stays out of the colour
         hg.preset("orchard", {

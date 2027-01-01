@@ -382,12 +382,12 @@ gtk4_css() { # the theme's gtk-4.0 folder
 
 # Light/Dark everywhere outside the shell (the shell calls this when its appearance changes).
 appearance() {
-    local mode="$1" scheme gtk icons border
+    local mode="$1" scheme gtk icons
     echo "$mode" > "$STATE/appearance"
     # only touch the system look while orchard is the active rice
     [[ "$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/rice/active" 2>/dev/null)" == orchard ]] || return 0
-    if [[ "$mode" == dark ]]; then scheme=prefer-dark; gtk=MacTahoe-Dark; icons=MacTahoe-dark; border="rgba(ffffff26)"
-    else scheme=default; gtk=MacTahoe-Light; icons=MacTahoe; border="rgba(00000033)"; fi
+    if [[ "$mode" == dark ]]; then scheme=prefer-dark; gtk=MacTahoe-Dark; icons=MacTahoe-dark
+    else scheme=default; gtk=MacTahoe-Light; icons=MacTahoe; fi
     if command -v gsettings >/dev/null; then
         gsettings set org.gnome.desktop.interface color-scheme "$scheme"
         gsettings set org.gnome.desktop.interface gtk-theme "$gtk"
@@ -400,7 +400,7 @@ appearance() {
     for f in "${XDG_CONFIG_HOME:-$HOME/.config}"/gtk-{3,4}.0/settings.ini; do
         [[ -f "$f" ]] && grep -q orchard "$f" && sed -i "s/^gtk-theme-name=.*/gtk-theme-name=$gtk/; s/^gtk-icon-theme-name=.*/gtk-icon-theme-name=$icons/; s/^gtk-application-prefer-dark-theme=.*/gtk-application-prefer-dark-theme=$([[ $mode == dark ]] && echo true || echo false)/" "$f"
     done
-    hyprctl eval "hl.config({ general = { col = { active_border = \"$border\", inactive_border = \"$border\" } } })" >/dev/null 2>&1 || true
+    hyprctl eval "orchard_appearance('$mode')" >/dev/null 2>&1 || true     # borders, title bars, glass: hypr/orchard.lua
     # kitty windows started by orchard follow too
     local kt="$REPO/kitty/$mode.conf"
     if [[ -f "$kt" ]]; then
