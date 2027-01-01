@@ -415,8 +415,43 @@ local function cascade(addr)
     end
 end
 
+-- Firefox can't remember its size here: Hyprland tells every window it is maximised (so apps drop
+-- their own shadows), Firefox saves that, and the next time it opens at its fallback, 380 px high
+-- and as narrow as its toolbar allows. So its size is remembered here, like a Mac reopens a window
+-- as it was left. Only windows that open at exactly that fallback. A site's pop-up (sign-in windows)
+-- has no toolbar, so it comes as 380 x 380 whatever the site asked for: it gets a fixed size.
+local FF_SIZE = (os.getenv("XDG_STATE_HOME") or (HOME .. "/.local/state")) .. "/orchard/firefox-size"
+local ff_main = {}                       -- address → true: a window that got its size from here
+local function firefox_size(w)
+    if not w or not w.floating or (w.fullscreen or 0) > 0 or not w.monitor then return end
+    if not (w.class or ""):lower():find("firefox", 1, true) then return end
+    if math.abs(w.size.y - 380) > 2 or w.size.x > 700 then return end
+    local m, r = w.monitor, w.monitor.reserved or {}
+    local s = m.scale or 1
+    local aw = m.width / s - (r.left or 0) - (r.right or 0)
+    local ah = m.height / s - (r.top or 0) - (r.bottom or 0)
+    local f, nw, nh = io.open(FF_SIZE), nil, nil
+    if f then nw, nh = (f:read("l") or ""):match("^(%d+) (%d+)$"); f:close() end
+    local popup = w.size.x < 450         -- a browser window is never narrower than 500
+    if popup then nw, nh = 560, 640 end
+    nw = math.floor(math.min(tonumber(nw) or aw * 0.8, aw * 0.9))
+    nh = math.floor(math.min(tonumber(nh) or ah * 0.9, ah * 0.9))
+    if not popup then ff_main[w.address] = true end
+    place(w, { math.floor(m.x + (r.left or 0) + (aw - nw) / 2), math.floor(m.y + (r.top or 0) + (ah - nh) / 2), nw, nh })
+end
+hl.on("window.close", function(w)
+    if not w or not ff_main[w.address] then return end
+    ff_main[w.address] = nil
+    if (w.fullscreen or 0) > 0 then return end
+    local g, z = geo(w), zoomed[w.address]
+    if z and same(g, z.fill) then g = z.before end       -- closed while zoomed: the size from before
+    local f = io.open(FF_SIZE, "w")
+    if f then f:write(string.format("%d %d\n", math.floor(g[3]), math.floor(g[4]))); f:close() end
+end)
+
 -- once at map, once a tick later: the client's first commit can still carry its own size
 hl.on("window.open", function(w)
+    firefox_size(w)
     fit_new(w)
     hl.timer(function() fit_new(w); cascade(w.address) end, { timeout = 1, type = "oneshot" })
 end)
