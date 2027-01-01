@@ -41,8 +41,11 @@ PanelWindow {
 
     // 0 = windows where they are, 1 = spread out. One spring both ways: closing half-way through
     // opening turns it around from where it is.
-    readonly property real t: Math.max(0, tSpring.value)
-    Spring { id: tSpring; target: win.want && win.primed ? 1 : 0; spec: Motion.spec("mission.open"); onSettled: if (!win.want) win.finish() }
+    // Past 1 it gives less and less: a hard flick used to shrink the windows by a fifth too much and back.
+    readonly property real t: tSpring.value <= 1 ? Math.max(0, tSpring.value) : 1 + 0.05 * (1 - Math.exp(-(tSpring.value - 1) / 0.05))
+    Spring { id: tSpring; target: win.want && win.primed ? 1 : 0; spec: Motion.spec("mission.open"); onSettled: if (!win.want) win.finish()
+        // the windows are home: whatever speed is left has nowhere to go
+        onValueChanged: if (!win.want && !held && running && value <= 0) jump(0) }
     // fingers on the trackpad (services/Hand.qml): they set the value, the spring takes over when they lift.
     // `late` is what they had moved before the pictures were there, made up for in a moment
     Spring { id: late; spec: ({ response: 0.16, damping: 1 }); onValueChanged: win.follow() }
@@ -65,8 +68,11 @@ PanelWindow {
         function onLetGo(speed) {
             late.jump(0)
             if (win.want && !win.primed) { win.flung = speed; speed = 0 }
+            // pulled all the way back: already there. With the hand's speed it set off again, below 0, and the
+            // pictures (gone by then) came back empty: the app's icon flashed over the window
+            if (!win.want && tSpring.value <= 0) speed = 0
             tSpring.release(speed)
-            if (!win.want && !tSpring.running) win.finish()      // pulled all the way back: already there
+            if (!win.want && !tSpring.running) win.finish()
         }
     }
     onTChanged: if (Shell.mainScreen === modelData) Shell.missionShown = t
@@ -232,6 +238,9 @@ PanelWindow {
           id: stage
           parent: win.contentItem
           anchors.fill: parent
+          // until the pictures are there you still see the real windows: no shadow and no icon over them
+          // (not 0: what isn't drawn isn't captured either)
+          opacity: win.primed ? 1 : 0.004
           Repeater {
             // no tiles while closed: each tile streams its window (ScreencopyView live), and the
             // client list is rebuilt on every focus change, so hidden tiles re-captured every window
