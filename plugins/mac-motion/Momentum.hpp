@@ -8,25 +8,7 @@
 //     caught with the fingers
 // Everything else is left to Hyprland. The state it is given is always one it could have reached
 // itself, so its own ending (callbacks, visibility) happens as usual.
-#include <any>
-#include <chrono>
-#include <cmath>
-#include <functional>
-#include <list>
-#include <map>
-#include <memory>
-#include <optional>
-#include <string>
-#include <unordered_map>
-#include <vector>
-// the spring's state inside an animated variable has no setter; same layout, only the access differs
-#define private public
-#define protected public
-#include <hyprutils/animation/AnimatedVariable.hpp>
-#include <hyprland/src/managers/input/UnifiedWorkspaceSwipeGesture.hpp>
-#include <hyprland/src/desktop/state/FocusState.hpp>
-#undef private
-#undef protected
+#include "Access.hpp"
 #include "Spring.hpp"
 #include <hyprland/src/animation/AnimationManager.hpp>
 #include <hyprland/src/config/ConfigValue.hpp>

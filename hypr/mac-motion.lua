@@ -102,6 +102,11 @@ if hl.plugin.mac_motion then
         local s = spec["genie." .. name]
         if s then hl.plugin.mac_motion.spec(name, s.response, s.damping, s.ramp or 0) end
     end
+    -- shake the pointer and it grows (size 1 = off). An older plugin still loaded doesn't know it yet
+    local k, g, b = spec["cursor.shake"], spec["cursor.grow"], spec["cursor.shrink"]
+    if hl.plugin.mac_motion.shake and k and g and b then
+        hl.plugin.mac_motion.shake(k.size or 1, g.response, g.damping, g.ramp or 0, b.response, b.damping, b.ramp or 0)
+    end
 end
 
 -- who fades: menus, panels, Spotlight, banners and the app grid fade here, blur included. Mission

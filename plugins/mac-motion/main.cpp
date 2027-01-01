@@ -15,6 +15,7 @@
 //
 // The idea of a window's snapshot poured by a plugin was studied in shlok-shinde/hyprglass
 // (BSD-3-Clause, src/Genie.cpp); no code was taken from it.
+#include "Cursor.hpp"
 #include "Funnel.hpp"
 #include "Momentum.hpp"
 #include "Spring.hpp"
@@ -105,7 +106,7 @@ namespace {
     bool                                  g_tickQueued = false;
     bool                                  g_alive      = false;
     unsigned                              g_serial     = 0;
-    CHyprSignalListener                   g_pre, g_stage, g_closed, g_swipe;
+    CHyprSignalListener                   g_pre, g_stage, g_closed, g_swipe, g_move;
     SP<IPC::Socket1::SCommand>            g_command;
 
     bool                                  g_tracing = false; // tests: one line per frame
@@ -741,6 +742,8 @@ void main() {
     }
 
     void onStage(const Event::SRenderStageEvent& e) {
+        if (e.stage == RENDER_POST)
+            Cursor::afterFrame(e.monitor);
 #ifdef MM_TEST
         if (g_film.on && e.stage == RENDER_POST && e.monitor)
             filmFrame(e.monitor);
@@ -975,6 +978,15 @@ void main() {
             g_specs[NAME] = {R, D, RAMP};
         return 0;
     }
+    // hl.plugin.mac_motion.shake(size, grow response, damping, ramp, shrink response, damping, ramp)
+    int luaShake(lua_State* L) {
+        double v[7];
+        for (int i = 0; i < 7; i++)
+            v[i] = luaL_checknumber(L, i + 1);
+        if (v[0] >= 1 && v[0] <= 10 && v[1] > 0.02 && v[1] < 10 && v[2] > 0.05 && v[2] < 10 && v[3] >= 0 && v[3] < 10 && v[4] > 0.02 && v[4] < 10 && v[5] > 0.05 && v[5] < 10 && v[6] >= 0 && v[6] < 10)
+            Cursor::g_config = {v[0], {v[1], v[2], v[3]}, {v[4], v[5], v[6]}};
+        return 0;
+    }
 }
 
 APICALL EXPORT std::string PLUGIN_API_VERSION() {
@@ -995,7 +1007,11 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         watchFrame(m);
 #endif
         onPre(m);
+        Cursor::beforeFrame(m);
+        if (g_tracing && Cursor::g_running)
+            g_trace += std::format("{:.3f} cursor {:.5f} {:.4f}\n", std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count(), Cursor::g_shake.size(), Cursor::g_shake.speed());
     });
+    g_move    = Event::bus()->m_events.input.mouse.move.listen([](const Vector2D&, Event::SCallbackInfo&) { Cursor::moved(Pointer::mgr()->position()); });
     g_swipe   = Event::bus()->m_events.gesture.swipe.update.listen([](IPointer::SSwipeUpdateEvent, Event::SCallbackInfo&) {
         if (const auto G = g_pUnifiedWorkspaceSwipe.get(); G && G->isGestureInProgress())
             Momentum::adopt(G->m_monitor.lock());
@@ -1006,6 +1022,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         PHANDLE, {.name = "macmotion", .match = IPC::Socket1::COMMAND_MATCH_PREFIX, .handler = [](const IPC::Socket1::SRequest& r) -> IPC::Socket1::SResponse { return command(r.command); }});
     HyprlandAPI::addLuaFunction(PHANDLE, "mac_motion", "spec", luaSpec);
     HyprlandAPI::addLuaFunction(PHANDLE, "mac_motion", "send", luaSend);
+    HyprlandAPI::addLuaFunction(PHANDLE, "mac_motion", "shake", luaShake);
     return {"mac-motion", "Interruptible genie with live windows", "mac-motion", "1.0"};
 }
 
@@ -1015,6 +1032,8 @@ APICALL EXPORT void PLUGIN_EXIT() {
     g_stage.reset();
     g_closed.reset();
     g_swipe.reset();
+    g_move.reset();
+    Cursor::forget();
     Momentum::forget();
     // nobody may stay parked without a Dock tile to come back from: the shell shows one for every
     // parked window, so letting the flights go is enough
@@ -1025,6 +1044,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
         HyprlandAPI::unregisterHyprCtlCommand(PHANDLE, g_command);
     HyprlandAPI::removeLuaFunction(PHANDLE, "mac_motion", "spec");
     HyprlandAPI::removeLuaFunction(PHANDLE, "mac_motion", "send");
+    HyprlandAPI::removeLuaFunction(PHANDLE, "mac_motion", "shake");
     if (g_gl.shader) {
         g_pHyprOpenGL->makeEGLCurrent();
         glDeleteBuffers(1, &g_gl.vbo);

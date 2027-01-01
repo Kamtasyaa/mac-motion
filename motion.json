@@ -60,6 +60,11 @@
         "minimize": { "response": 0.80, "damping": 0.85, "ramp": 0.39 },
         "restore":  { "response": 0.60, "damping": 0.88, "ramp": 0.55 }
     },
+    "cursor": {
+        "shake":  { "size": 3.5 },
+        "grow":   { "response": 0.30, "damping": 0.90, "ramp": 0.16 },
+        "shrink": { "response": 0.36, "damping": 1.0, "ramp": 0.18 }
+    },
     "layers": {
         "in":  { "duration": 0.1 },
         "out": { "duration": 0.18 }
